@@ -89,6 +89,22 @@ export function cards(board: string, creds: Creds): Promise<TrelloCard[]> {
   });
 }
 
+export type ListCard = Pick<
+  TrelloCard,
+  "id" | "shortLink" | "name" | "url" | "idList" | "labels" | "dateLastActivity" | "due" | "dueComplete"
+> & {
+  /** Where the card sits in its list: lower is higher up. */
+  pos: number;
+};
+
+/** Every open card of one list, with its `pos`; the response order is not relied on. */
+export function listCards(idList: string, creds: Creds): Promise<ListCard[]> {
+  return get<ListCard[]>(`/lists/${idList}/cards`, creds, {
+    filter: "open",
+    fields: "id,shortLink,name,url,idList,labels,dateLastActivity,pos,due,dueComplete",
+  });
+}
+
 export function board(id: string, creds: Creds): Promise<{ id: string; name: string }> {
   return get(`/boards/${id}`, creds, { fields: "id,name" });
 }

@@ -128,7 +128,10 @@ In it you can
   open boards first, `limit`), `trello_card` (one card whole: column, labels,
   members, description, comments oldest first, checklists, attachment list;
   takes a link, short id or long id), `trello_boards` (open boards, `all` for
-  archived too) and `trello_attachments` (downloads a card's Trello-hosted
+  archived too), `trello_list` (`column`, optional `board` as name, short
+  link, id or link: every open card of that column, uncapped, numbered in
+  Trello's own order with labels, url and last activity; a wrong board or
+  column answers with the valid names) and `trello_attachments` (downloads a card's Trello-hosted
   attachments to a folder, the session's scratchpad by default, and answers
   with the file paths; links to other sites are listed, not fetched). Not
   logged in, each answers in one plain line.

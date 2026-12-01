@@ -9,7 +9,7 @@ Wraps `trello.py`, which sits next to this SKILL.md — run it as `python3 <this
 
 This skill is for a terminal outside prifly (a plugin install). The app key is prifly's own and is in the script. The token comes only from the `TRELLO_TOKEN` environment variable, which the reader sets themselves. If the script says `TRELLO_TOKEN` is not set, say so — do not go looking for tokens elsewhere.
 
-**Inside prifly this skill is not used.** There the `trello_search`, `trello_card`, `trello_boards` and `trello_attachments` tools do the same with the reader's own login, and no token is ever handed to the session. The rules and flow below apply to those tools the same way (`trello_card` ↔ `card`, `trello_attachments` ↔ `attachments`).
+**Inside prifly this skill is not used.** There the `trello_search`, `trello_card`, `trello_boards` and `trello_attachments` tools do the same with the reader's own login, and no token is ever handed to the session. `trello_list` (a column's open cards in Trello's order) has no counterpart here: use it whenever a column's order or priority matters. The rules and flow below apply to those tools the same way (`trello_card` ↔ `card`, `trello_attachments` ↔ `attachments`).
 
 ### ⛔ ABSOLUTE RULE — READ EVERYTHING ⛔
 

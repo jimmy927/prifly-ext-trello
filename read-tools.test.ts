@@ -72,6 +72,7 @@ describe("not logged in", () => {
         ["trello_search", { query: "x" }],
         ["trello_card", { card: "gUDHoQtA" }],
         ["trello_boards", {}],
+        ["trello_list", { column: "x" }],
         ["trello_attachments", { card: "gUDHoQtA" }],
       ] as const) {
         const answer = await tool(world, name)(args);
@@ -129,6 +130,118 @@ describe("trello_boards", () => {
     expect(open).not.toContain("Old");
     const everything = await boards({ all: true });
     expect(everything).toContain("Old [archived]");
+  });
+});
+
+describe("trello_list", () => {
+  const myBoards = [
+    { id: "b1", name: "Jimmy & Maryam", shortLink: "AbCd1234", closed: false },
+    { id: "b2", name: "Work", shortLink: "WxYz9876", closed: false },
+  ];
+  const columns = [
+    { id: "l1", name: "Inkorg" },
+    { id: "l2", name: "Denna Vecka" },
+    { id: "l3", name: "Nästa vecka" },
+  ];
+  const at = (pos: number, extra: Record<string, unknown> = {}) => ({
+    id: `c${pos}`,
+    shortLink: `s${pos}`,
+    name: `Card ${pos}`,
+    url: `https://trello.com/c/s${pos}`,
+    idList: "l2",
+    labels: [],
+    dateLastActivity: "2026-11-30T08:15:00.000Z",
+    pos,
+    due: null,
+    dueComplete: false,
+    ...extra,
+  });
+
+  test("follows pos, whatever order the API answers in, and passes the fields", async () => {
+    routes = [
+      ["/members/me/boards", myBoards],
+      ["/boards/b1/lists", columns],
+      ["/lists/l2/cards", [at(30), at(10, { labels: [{ name: "urgent", color: "red" }, { name: "", color: "green" }] }), at(20)]],
+    ];
+    const answer = await tool(await worldWith(), "trello_list")({ column: "Denna Vecka", board: "Jimmy & Maryam" });
+    expect(answer).toBe(
+      [
+        "Jimmy & Maryam / Denna Vecka: 3 open cards, top first",
+        "1. Card 10 [urgent]\n   https://trello.com/c/s10 (last activity 2026-11-30)",
+        "2. Card 20\n   https://trello.com/c/s20 (last activity 2026-11-30)",
+        "3. Card 30\n   https://trello.com/c/s30 (last activity 2026-11-30)",
+      ].join("\n"),
+    );
+    const cardsCall = new URL(asked.find((entry) => entry.url.includes("/lists/l2/cards"))?.url ?? "");
+    expect(cardsCall.searchParams.get("filter")).toBe("open");
+    expect(cardsCall.searchParams.get("fields")).toBe("id,shortLink,name,url,idList,labels,dateLastActivity,pos,due,dueComplete");
+  });
+
+  test("lists more than 30 cards, none dropped", async () => {
+    const many = Array.from({ length: 45 }, (_, index) => at(45 - index));
+    routes = [
+      ["/members/me/boards", myBoards],
+      ["/boards/b1/lists", columns],
+      ["/lists/l2/cards", many],
+    ];
+    const answer = await tool(await worldWith(), "trello_list")({ column: "denna vecka", board: "b1" });
+    const lines = answer.split("\n");
+    expect(lines[0]).toContain("45 open cards");
+    expect(lines).toHaveLength(1 + 45 * 2);
+    expect(lines[1]).toStartWith("1. Card 1");
+    expect(lines[lines.length - 2]).toStartWith("45. Card 45");
+  });
+
+  test("board by name, short link or url; default is the chosen board; contains-match on the column", async () => {
+    routes = [
+      ["/members/me/boards", myBoards],
+      ["/boards/b2/lists", columns],
+      ["/boards/b1/lists", columns],
+      ["/lists/l3/cards", [at(1)]],
+    ];
+    const world = await worldWith();
+    world.state.board = "b1";
+    world.state.boardName = "Jimmy & Maryam";
+    const list = tool(world, "trello_list");
+    expect(await list({ column: " NÄSTA ", board: " work " })).toStartWith("Work / Nästa vecka: 1 open card,");
+    expect(asked.some((entry) => entry.url.includes("/boards/b2/lists"))).toBe(true);
+    expect(await list({ column: "Nästa", board: "https://trello.com/b/AbCd1234/jimmy" })).toStartWith("Jimmy & Maryam / Nästa vecka");
+    expect(await list({ column: "Nästa", board: "wxyz9876" })).toStartWith("Work / ");
+    asked = [];
+    expect(await list({ column: "Nästa" })).toStartWith("Jimmy & Maryam / Nästa vecka");
+    expect(asked.some((entry) => entry.url.includes("/members/me/boards"))).toBe(false);
+  });
+
+  test("an exact name wins over a longer one that contains it", async () => {
+    routes = [
+      ["/boards/b1/lists", [{ id: "l1", name: "Vecka" }, { id: "l2", name: "Denna Vecka" }]],
+      ["/lists/l1/cards", []],
+    ];
+    const world = await worldWith();
+    world.state.board = "b1";
+    world.state.boardName = "B";
+    expect(await tool(world, "trello_list")({ column: "vecka" })).toBe("B / Vecka: 0 open cards, top first");
+  });
+
+  test("column not found or ambiguous lists the column names", async () => {
+    routes = [
+      ["/members/me/boards", myBoards],
+      ["/boards/b1/lists", columns],
+    ];
+    const list = tool(await worldWith(), "trello_list");
+    const missing = await list({ column: "Klart", board: "Jimmy & Maryam" });
+    expect(missing).toBe('No column "Klart" on Jimmy & Maryam. Columns: Inkorg, Denna Vecka, Nästa vecka');
+    const several = await list({ column: "vecka", board: "Jimmy & Maryam" });
+    expect(several).toContain('"vecka" matches 2 columns');
+    expect(several).toContain("Columns: Inkorg, Denna Vecka, Nästa vecka");
+  });
+
+  test("board not found lists the open boards; no board at all says so", async () => {
+    routes = [["/members/me/boards", myBoards]];
+    const list = tool(await worldWith(), "trello_list");
+    expect(await list({ column: "x", board: "Nope" })).toBe('No open board "Nope". Open boards: Jimmy & Maryam, Work');
+    expect(await list({ column: "x" })).toContain("pass `board`");
+    expect(await list({})).toContain("Give the column");
   });
 });
 
@@ -196,7 +309,7 @@ describe("trello_attachments", () => {
     const world = await worldWith();
     const attach = readTools(() => world).find((entry) => entry.name === "trello_attachments");
     const answer = (await attach?.call({ card: "gUDHoQtA" }, { ...ctx, scratchpad })) ?? "";
-    expect(found).toHaveLength(4);
+    expect(found).toHaveLength(5);
     expect(answer).toBe(join(scratchpad, "trello-gUDHoQtA", "a1_a.png"));
     expect(existsSync(answer)).toBe(true);
   });

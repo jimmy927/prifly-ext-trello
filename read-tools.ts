@@ -1,6 +1,7 @@
 /**
  * Trello for a session to read, through the extension's own login: search the
- * cards, read one whole, list the boards, download a card's attachments.
+ * cards, read one whole, list the boards, read one column in Trello's order,
+ * download a card's attachments.
  *
  * These tools only read, like `trello_cards`: none moves a card or asks the
  * reader anything. They exist so that a session never needs the Trello token:
@@ -16,10 +17,14 @@ import {
   type Creds,
   download,
   fullCard,
+  listCards,
   listName,
+  lists as listsOf,
+  myBoards,
   normalizeCardId,
   safeName,
   searchCards,
+  type TrelloList,
 } from "./trello";
 import { creds, type World } from "./world";
 
@@ -218,7 +223,80 @@ function attachments(world: () => World | null): ExtensionTool {
   };
 }
 
-/** The four read tools. */
+/** The reader's open board a name, shortLink, id or trello.com/b/ link means; else the answer to give. */
+async function boardNamed(wanted: string, auth: Creds): Promise<{ id: string; name: string } | string> {
+  const boards = await myBoards(auth);
+  const key = (/trello\.com\/b\/([A-Za-z0-9]+)/.exec(wanted)?.[1] ?? wanted).toLowerCase();
+  const found =
+    boards.find((entry) => entry.id.toLowerCase() === key || entry.shortLink.toLowerCase() === key) ??
+    boards.find((entry) => entry.name.trim().toLowerCase() === key);
+  if (found !== undefined) return { id: found.id, name: found.name };
+  return `No open board "${wanted}". Open boards: ${boards.map((entry) => entry.name).join(", ")}`;
+}
+
+/** The column `wanted` means: an exact name first, else the one name that contains it. */
+function columnNamed(columns: TrelloList[], wanted: string): TrelloList | TrelloList[] {
+  const lower = wanted.toLowerCase();
+  const exact = columns.filter((entry) => entry.name.trim().toLowerCase() === lower);
+  if (exact.length === 1 && exact[0] !== undefined) return exact[0];
+  if (exact.length > 1) return exact;
+  const partial = columns.filter((entry) => entry.name.toLowerCase().includes(lower));
+  return partial.length === 1 && partial[0] !== undefined ? partial[0] : partial;
+}
+
+function list(world: () => World | null): ExtensionTool {
+  return {
+    name: "trello_list",
+    description:
+      "Every open card of one column (list) of a Trello board, in exactly the order Trello shows them (top first), none left out. Use it when the order or priority of a column matters, e.g. \"Denna Vecka\". One numbered line per card: name, labels, url, last activity. Read-only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        column: {
+          type: "string",
+          description: 'The column name, any case, e.g. "Denna Vecka": an exact name, else a name that contains it.',
+        },
+        board: {
+          type: "string",
+          description:
+            "Board name, short link, id or trello.com/b/… link. Default: the board the reader chose in the extension.",
+        },
+      },
+      required: ["column"],
+    },
+    async call(args) {
+      const wanted = text(args["column"]);
+      if (wanted === "") return "Give the column: its name on the board.";
+      const given = text(args["board"]);
+      return guarded(world, "board", async (auth) => {
+        const chosen = world()?.state;
+        if (given === "" && (chosen === undefined || chosen.board === ""))
+          return "No board given and the reader has not chosen one: pass `board`.";
+        const board =
+          given === "" && chosen !== undefined
+            ? { id: chosen.board, name: chosen.boardName || chosen.board }
+            : await boardNamed(given, auth);
+        if (typeof board === "string") return board;
+        const columns = await listsOf(board.id, auth);
+        const column = columnNamed(columns, wanted);
+        if (Array.isArray(column)) {
+          const names = columns.map((entry) => entry.name).join(", ");
+          return column.length === 0
+            ? `No column "${wanted}" on ${board.name}. Columns: ${names}`
+            : `"${wanted}" matches ${column.length} columns on ${board.name} (${column.map((entry) => entry.name).join(", ")}): name one exactly. Columns: ${names}`;
+        }
+        const found = (await listCards(column.id, auth)).sort((a, b) => a.pos - b.pos);
+        const lines = found.map((entry, index) => {
+          const labels = entry.labels.map((label) => label.name).filter((name) => name !== "");
+          return `${index + 1}. ${entry.name}${labels.length > 0 ? ` [${labels.join(", ")}]` : ""}\n   ${entry.url} (last activity ${day(entry.dateLastActivity)})`;
+        });
+        return [`${board.name} / ${column.name}: ${found.length} open card${found.length === 1 ? "" : "s"}, top first`, ...lines].join("\n");
+      });
+    },
+  };
+}
+
+/** The five read tools. */
 export function readTools(world: () => World | null): ExtensionTool[] {
-  return [search(world), card(world), boards(world), attachments(world)];
+  return [search(world), card(world), boards(world), list(world), attachments(world)];
 }
