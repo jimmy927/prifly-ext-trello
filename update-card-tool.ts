@@ -6,13 +6,20 @@
 
 import type { ExtensionTool } from "./prifly-api";
 import {
+  addLabel,
   archiveCard,
+  boardLabels,
   cardInfo,
   comment,
+  createLabel,
+  LABEL_COLORS,
   lists as listsOf,
   moveCardTo,
   normalizeCardId,
+  removeLabel,
   setDescription,
+  setDue,
+  type BoardLabel,
   type CardInfo,
   type TrelloList,
 } from "./trello";
@@ -34,8 +41,30 @@ const FIELDS = {
     type: "string",
     description: "Markdown appended to the existing description under a blank line; never replaces it.",
   },
+  labels_add: {
+    type: "array",
+    items: { type: "string" },
+    description:
+      "Label names to put on the card, any case. A name the board does not have is created first (see label_color); one already on the card is left alone. Labels already on the card are kept.",
+  },
+  label_color: {
+    type: "string",
+    enum: LABEL_COLORS,
+    description: "Colour for labels this call creates (default yellow); existing labels keep theirs.",
+  },
+  labels_remove: {
+    type: "array",
+    items: { type: "string" },
+    description: "Label names to take off the card, any case; the board's label is never deleted. A name not on the card refuses the call.",
+  },
+  due: {
+    type: ["string", "null"],
+    description: 'Due date: YYYY-MM-DD (that day, set at 12:00 local) or an ISO date-time. null or "" clears it.',
+  },
   archive: { type: "boolean", description: "Archive the card, after the other changes." },
 };
+
+type LabelAdd = { name: string; existing: BoardLabel | null; color: string };
 
 type Planned = {
   label: string;
@@ -46,18 +75,71 @@ type Planned = {
   comment: string;
   append: string;
   archive: boolean;
+  add: LabelAdd[];
+  /** Names asked for that are on the card already: shown, never written. */
+  already: string[];
+  remove: BoardLabel[];
+  /** undefined: leave the due date; null: clear it; else the new ISO date-time. */
+  due: string | null | undefined;
 };
+
+const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** A due date as the reader's calendar shows it: "Thu 17 Dec 2026", with the time unless it is noon. */
+function showDue(iso: string | null | undefined): string {
+  if (iso === null || iso === undefined) return "none";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const day = DAY.format(at).replace(",", "");
+  const time = TIME.format(at);
+  return time === "12:00" ? day : `${day} ${time}`;
+}
+
+/** An ISO date-time for Trello from YYYY-MM-DD (noon local, so that day shows) or a date-time; null when invalid. */
+function parseDue(given: string): string | null {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(given);
+  if (day !== null) {
+    const [year, month, date] = [Number(day[1]), Number(day[2]), Number(day[3])];
+    const at = new Date(year, month - 1, date, 12, 0, 0);
+    return at.getFullYear() === year && at.getMonth() === month - 1 && at.getDate() === date ? at.toISOString() : null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(given)) return null;
+  const at = new Date(given);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+/** Trimmed, de-duplicated names; null when the value is not a list of strings. */
+function names(raw: unknown): string[] | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((e) => typeof e !== "string")) return null;
+  const seen = new Set<string>();
+  return (raw as string[]).map((e) => e.trim()).filter((e) => {
+    if (e === "" || seen.has(e.toLowerCase())) return false;
+    seen.add(e.toLowerCase());
+    return true;
+  });
+}
 
 function describe(plan: Planned): string[] {
   const lines: string[] = [];
   if (plan.list !== null) lines.push(`move: ${plan.from} → ${plan.list.name} (${plan.position})`);
   if (plan.comment !== "") lines.push(`comment: ${plan.comment}`);
   if (plan.append !== "") lines.push(`append to description: ${plan.append}`);
+  for (const entry of plan.add) lines.push(`label: + ${entry.name}${entry.existing === null ? ` (new, ${entry.color})` : ""}`);
+  for (const name of plan.already) lines.push(`label: ${name} (already on the card)`);
+  for (const entry of plan.remove) lines.push(`label: − ${entry.name}`);
+  if (plan.due !== undefined) lines.push(`due: ${showDue(plan.info.due)} → ${showDue(plan.due)}`);
   if (plan.archive) lines.push("archive");
   return lines;
 }
 
-async function run(plan: Planned, auth: Parameters<typeof archiveCard>[1]): Promise<string[]> {
+async function run(
+  plan: Planned,
+  auth: Parameters<typeof archiveCard>[1],
+  /** Labels this call made, by board and lower-case name, so a batch makes each once. */
+  made: Map<string, BoardLabel>,
+): Promise<string[]> {
   const done: string[] = [];
   const id = plan.info.id;
   if (plan.list !== null) {
@@ -73,6 +155,21 @@ async function run(plan: Planned, auth: Parameters<typeof archiveCard>[1]): Prom
     await setDescription(id, desc, auth);
     done.push("description appended");
   }
+  for (const entry of plan.add) {
+    const key = `${plan.info.idBoard}/${entry.name.toLowerCase()}`;
+    const target = entry.existing ?? made.get(key) ?? (await createLabel(plan.info.idBoard, entry.name, entry.color, auth));
+    if (entry.existing === null) made.set(key, target);
+    await addLabel(id, target.id, auth);
+    done.push(`label ${entry.name} added`);
+  }
+  for (const entry of plan.remove) {
+    await removeLabel(id, entry.id, auth);
+    done.push(`label ${entry.name} removed`);
+  }
+  if (plan.due !== undefined) {
+    await setDue(id, plan.due, auth);
+    done.push(plan.due === null ? "due date cleared" : `due ${showDue(plan.due)}`);
+  }
   if (plan.archive) {
     await archiveCard(id, auth);
     done.push("archived");
@@ -84,7 +181,7 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
   return {
     name: "trello_update_card",
     description:
-      "Change a Trello card as the reader: move it to a column, comment, append to its description, archive it. Give the fields for one card, or `updates` (up to 50 objects with the same fields) to change many on ONE confirm card. The reader sees each card's name, current column and changes, and nothing is written until they confirm. Every card and column is checked first and one invalid entry refuses the whole call, naming it. Answers with what was done per card; on a part-way failure, which updates were done and which were not.",
+      "Change a Trello card as the reader: move it to a column, comment, append to its description, add or remove labels (labels_add creates a label the board lacks, in label_color; labels_remove only takes it off the card), set or clear the due date, archive it. Give the fields for one card, or `updates` (up to 50 objects with the same fields) to change many on ONE confirm card. The reader sees each card's name, current column and changes, and nothing is written until they confirm. Every card and column is checked first and one invalid entry refuses the whole call, naming it. Answers with what was done per card; on a part-way failure, which updates were done and which were not.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,6 +210,8 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
       }
       try {
         const columnsOf = new Map<string, TrelloList[]>();
+        const labelsOf = new Map<string, BoardLabel[]>();
+        const made = new Map<string, BoardLabel>();
         const plans: Planned[] = [];
         const seen = new Set<string>();
         for (const [index, raw] of raws.entries()) {
@@ -128,8 +227,26 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
           const comm = text(raw["comment"]);
           const append = text(raw["description_append"]);
           const archive = raw["archive"] === true;
-          if (column === "" && comm === "" && append === "" && !archive) {
-            return `Not done: ${label}: no change given (column, comment, description_append or archive). Nothing was changed.`;
+          const adds = names(raw["labels_add"]);
+          const removes = names(raw["labels_remove"]);
+          if (adds === null || removes === null) return `Not done: ${label}: labels_add and labels_remove are lists of label names. Nothing was changed.`;
+          const colorGiven = text(raw["label_color"]).toLowerCase();
+          if (colorGiven !== "" && !LABEL_COLORS.includes(colorGiven)) {
+            return `Not done: ${label}: label_color "${colorGiven}" is not a Trello colour (${LABEL_COLORS.join(", ")}). Nothing was changed.`;
+          }
+          const dueRaw = raw["due"];
+          if (dueRaw !== undefined && dueRaw !== null && typeof dueRaw !== "string") {
+            return `Not done: ${label}: due is a date string (YYYY-MM-DD or an ISO date-time), or null to clear it. Nothing was changed.`;
+          }
+          let due: string | null | undefined;
+          if (dueRaw === null || (typeof dueRaw === "string" && dueRaw.trim() === "")) due = null;
+          else if (typeof dueRaw === "string") {
+            const parsed = parseDue(dueRaw.trim());
+            if (parsed === null) return `Not done: ${label}: due "${dueRaw}" is not a valid date (YYYY-MM-DD or an ISO date-time). Nothing was changed.`;
+            due = parsed;
+          }
+          if (column === "" && comm === "" && append === "" && !archive && adds.length === 0 && removes.length === 0 && due === undefined) {
+            return `Not done: ${label}: no change given (column, comment, description_append, labels_add, labels_remove, due or archive). Nothing was changed.`;
           }
           let columns = columnsOf.get(info.idBoard);
           if (columns === undefined) {
@@ -144,6 +261,36 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
             }
             list = matches[0];
           }
+          const add: LabelAdd[] = [];
+          const already: string[] = [];
+          const remove: BoardLabel[] = [];
+          if (adds.length > 0 || removes.length > 0) {
+            let onBoard = labelsOf.get(info.idBoard);
+            if (onBoard === undefined) {
+              onBoard = await boardLabels(info.idBoard, auth);
+              labelsOf.set(info.idBoard, onBoard);
+            }
+            const onCard = info.labels ?? [];
+            for (const name of adds) {
+              const matches = onBoard.filter((entry) => entry.name.toLowerCase() === name.toLowerCase());
+              if (matches.length > 1) {
+                return `Not done: ${label}: "${name}" matches ${matches.length} labels on the board of “${info.name}”; name it uniquely first. Nothing was changed.`;
+              }
+              const found = matches[0] ?? null;
+              if (found !== null && onCard.some((entry) => entry.id === found.id)) already.push(found.name);
+              else add.push({ name: found?.name ?? name, existing: found, color: colorGiven || "yellow" });
+            }
+            for (const name of removes) {
+              const found = onCard.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+              if (found === undefined) {
+                return `Not done: ${label}: “${info.name}” has no label "${name}". Labels on it: ${onCard.map((entry) => entry.name).filter((n) => n !== "").join(", ") || "none"}. Nothing was changed.`;
+              }
+              if (adds.some((n) => n.toLowerCase() === name.toLowerCase())) {
+                return `Not done: ${label}: "${name}" is both added and removed. Nothing was changed.`;
+              }
+              remove.push(found);
+            }
+          }
           plans.push({
             label,
             info,
@@ -153,6 +300,10 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
             comment: comm,
             append,
             archive,
+            add,
+            already,
+            remove,
+            due,
           });
         }
         const blocks = plans.map((plan) => [`“${plan.info.name}” (in ${plan.from})`, ...describe(plan).map((l) => `  ${l}`)].join("\n"));
@@ -172,7 +323,7 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
         for (const [index, plan] of plans.entries()) {
           const done: string[] = [];
           try {
-            done.push(...(await run(plan, auth)));
+            done.push(...(await run(plan, auth, made)));
           } catch (caught) {
             const message = caught instanceof Error ? caught.message : String(caught);
             const notDone = plans.slice(index + 1).map((p) => `“${p.info.name}”`);

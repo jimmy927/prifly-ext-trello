@@ -345,11 +345,50 @@ export type CardInfo = {
   url: string;
   idList: string;
   idBoard: string;
+  /** The labels on the card (absent in an answer that did not carry them). */
+  labels?: BoardLabel[];
+  /** The due date as an ISO date-time, or null. */
+  due?: string | null;
 };
 
-/** A card's name, description, address, list and board; throws when Trello does not know it. */
+/** A card's name, description, address, list, board, labels and due date; throws when Trello does not know it. */
 export function cardInfo(id: string, creds: Creds): Promise<CardInfo> {
-  return get<CardInfo>(`/cards/${id}`, creds, { fields: "id,name,desc,url,idList,idBoard" });
+  return get<CardInfo>(`/cards/${id}`, creds, { fields: "id,name,desc,url,idList,idBoard,labels,due" });
+}
+
+export type BoardLabel = { id: string; name: string; color: string | null };
+
+/** The colours Trello gives a label. */
+export const LABEL_COLORS = ["green", "yellow", "orange", "red", "purple", "blue", "sky", "lime", "pink", "black"];
+
+/** Every label of a board, named or not. */
+export function boardLabels(board: string, creds: Creds): Promise<BoardLabel[]> {
+  return get<BoardLabel[]>(`/boards/${board}/labels`, creds, { fields: "id,name,color", limit: "1000" });
+}
+
+/** A new label on a board; what Trello answers with. */
+export async function createLabel(board: string, name: string, color: string, creds: Creds): Promise<BoardLabel> {
+  const response = await fetch(url("/labels", creds, { name, color, idBoard: board }), { method: "POST" });
+  if (!response.ok) throw new Error(`Trello could not create the label ${name}: ${response.status}`);
+  return (await response.json()) as BoardLabel;
+}
+
+/** Put a board label on a card. */
+export async function addLabel(id: string, idLabel: string, creds: Creds): Promise<void> {
+  const response = await fetch(url(`/cards/${id}/idLabels`, creds, { value: idLabel }), { method: "POST" });
+  if (!response.ok) throw new Error(`Trello could not add the label: ${response.status}`);
+}
+
+/** Take a label off a card; the board's label stays. */
+export async function removeLabel(id: string, idLabel: string, creds: Creds): Promise<void> {
+  const response = await fetch(url(`/cards/${id}/idLabels/${idLabel}`, creds), { method: "DELETE" });
+  if (!response.ok) throw new Error(`Trello could not remove the label: ${response.status}`);
+}
+
+/** Set a card's due date (an ISO date-time), or clear it with null. */
+export async function setDue(id: string, due: string | null, creds: Creds): Promise<void> {
+  const response = await fetch(url(`/cards/${id}`, creds, { due: due ?? "null" }), { method: "PUT" });
+  if (!response.ok) throw new Error(`Trello could not set the due date: ${response.status}`);
 }
 
 /** Replace a card's description (callers append by passing the old text plus the new). */

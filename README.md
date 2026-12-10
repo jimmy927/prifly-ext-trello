@@ -152,7 +152,13 @@ In it you can
 - **Update cards** — `trello_update_card` (`card` as link, short id or long id;
   optional `column` by name, any case, with `position` "bottom" or "top";
   `comment` in Markdown; `description_append`, added under a blank line and
-  never replacing the description; `archive: true`, done last) changes a card
+  never replacing the description; `labels_add`, label names put on the card
+  (a name the board lacks is created, in `label_color` — a Trello colour,
+  default yellow — and one already on the card is left alone, other labels
+  are kept); `labels_remove`, names taken off the card (the board's label is
+  never deleted, and a name not on the card refuses the call); `due`, a
+  `YYYY-MM-DD` day (set at 12:00 local) or an ISO date-time, null or "" to
+  clear it; `archive: true`, done last) changes a card
   as the reader. `updates` takes up to 50 such objects instead, all on one
   confirm card. The card lists each card's name, current column and changes;
   cancelled, nothing changes ("Not done: you cancelled"). Every card and

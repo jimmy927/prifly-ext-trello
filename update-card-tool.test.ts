@@ -8,10 +8,15 @@ const realFetch = globalThis.fetch;
 let calls: { url: string; method: string; body: string }[] = [];
 let failPutFor = "";
 
-const cardsById: Record<string, { id: string; name: string; desc: string; url: string; idList: string; idBoard: string }> = {
-  c1: { id: "c1", name: "One", desc: "old", url: "https://trello.com/c/s1", idList: "l1", idBoard: "b1" },
-  c2: { id: "c2", name: "Two", desc: "", url: "https://trello.com/c/s2", idList: "l2", idBoard: "b1" },
+type FakeCard = { id: string; name: string; desc: string; url: string; idList: string; idBoard: string; labels: { id: string; name: string; color: string }[]; due: string | null };
+const cardsById: Record<string, FakeCard> = {
+  c1: { id: "c1", name: "One", desc: "old", url: "https://trello.com/c/s1", idList: "l1", idBoard: "b1", labels: [{ id: "x1", name: "eltel", color: "green" }], due: null },
+  c2: { id: "c2", name: "Two", desc: "", url: "https://trello.com/c/s2", idList: "l2", idBoard: "b1", labels: [], due: new Date(2026, 11, 17, 12).toISOString() },
 };
+const boardLabelList = [
+  { id: "x1", name: "eltel", color: "green" },
+  { id: "x2", name: "Väntar på svar", color: "orange" },
+];
 
 beforeEach(() => {
   calls = [];
@@ -22,6 +27,10 @@ beforeEach(() => {
     calls.push({ url, method, body: String(init?.body ?? "") });
     if (url.includes("/boards/b1/lists"))
       return new Response(JSON.stringify([{ id: "l1", name: "Inbox" }, { id: "l2", name: "Backlog" }]));
+    if (method === "GET" && url.includes("/boards/b1/labels")) return new Response(JSON.stringify(boardLabelList));
+    if (method === "POST" && url.includes("/1/labels?")) return new Response(JSON.stringify({ id: "new1", name: "Brand new", color: "yellow" }));
+    if (method === "POST" && url.includes("/idLabels")) return new Response("[]");
+    if (method === "DELETE" && url.includes("/idLabels/")) return new Response("{}");
     const found = /\/cards\/([A-Za-z0-9]+)(\/|\?)/.exec(url);
     const card = found?.[1] === undefined ? undefined : cardsById[found[1]];
     if (method === "GET" && card !== undefined) return new Response(JSON.stringify(card));
@@ -134,6 +143,124 @@ describe("trello_update_card", () => {
     });
     expect(answer).toContain("Stopped at update 2");
     expect(answer).toContain("Done:\n“One”");
+  });
+
+  test("adding an existing board label keeps the card's own", async () => {
+    const { shown, run } = await setup(true);
+    const answer = await run({ card: "c1", labels_add: ["väntar PÅ svar"] });
+    expect(shown[0]?.content).toContain("label: + Väntar på svar");
+    expect(shown[0]?.content).not.toContain("(new");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.method).toBe("POST");
+    expect(writes()[0]?.url).toContain("/cards/c1/idLabels?");
+    expect(writes()[0]?.url).toContain("value=x2");
+    expect(answer).toContain("label Väntar på svar added");
+  });
+
+  test("adding a label the card has is a no-op, not an error", async () => {
+    const { shown, run } = await setup(true);
+    const answer = await run({ card: "c1", labels_add: ["ELTEL"] });
+    expect(shown[0]?.content).toContain("already on the card");
+    expect(writes()).toHaveLength(0);
+    expect(answer).toContain("Updated 1 card");
+  });
+
+  test("a new label is created on the board with its colour, then added", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", labels_add: ["Brand new"], label_color: "Purple" });
+    expect(shown[0]?.content).toContain("label: + Brand new (new, purple)");
+    expect(writes()).toHaveLength(2);
+    expect(writes()[0]?.url).toContain("/1/labels?");
+    expect(writes()[0]?.url).toContain("idBoard=b1");
+    expect(writes()[0]?.url).toContain("color=purple");
+    expect(writes()[0]?.url).toContain("name=Brand+new");
+    expect(writes()[1]?.url).toContain("value=new1");
+  });
+
+  test("a new label defaults to yellow", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", labels_add: ["Brand new"] });
+    expect(shown[0]?.content).toContain("label: + Brand new (new, yellow)");
+    expect(writes()[0]?.url).toContain("color=yellow");
+  });
+
+  test("a colour Trello does not have is refused", async () => {
+    const { shown, run } = await setup(true);
+    const answer = await run({ card: "c1", labels_add: ["x"], label_color: "teal" });
+    expect(answer).toContain("not a Trello colour");
+    expect(shown).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("removing a label takes it off the card and never deletes the board label", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", labels_remove: ["Eltel"] });
+    expect(shown[0]?.content).toContain("label: − eltel");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.method).toBe("DELETE");
+    expect(writes()[0]?.url).toContain("/cards/c1/idLabels/x1?");
+  });
+
+  test("removing a label the card lacks refuses the call", async () => {
+    const { shown, run } = await setup(true);
+    const answer = await run({ card: "c1", labels_remove: ["nope"] });
+    expect(answer).toContain('has no label "nope"');
+    expect(answer).toContain("Labels on it: eltel");
+    expect(shown).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("a due date given as a day is set at noon local and shown as that day", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", due: "2026-12-17" });
+    expect(shown[0]?.content).toContain("due: none → Thu 17 Dec 2026");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.method).toBe("PUT");
+    const due = new URL(writes()[0]?.url ?? "").searchParams.get("due") ?? "";
+    expect(new Date(due).getTime()).toBe(new Date(2026, 11, 17, 12).getTime());
+  });
+
+  test("a due date-time is kept to the minute", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", due: "2026-12-17T08:30:00Z" });
+    expect(shown[0]?.content).toContain("due: none → Thu 17 Dec 2026");
+    expect(new URL(writes()[0]?.url ?? "").searchParams.get("due")).toBe("2026-12-17T08:30:00.000Z");
+  });
+
+  test("null and an empty string clear the due date", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c2", due: null });
+    expect(shown[0]?.content).toContain("→ none");
+    expect(shown[0]?.content).toContain("due: Thu 17 Dec 2026");
+    expect(new URL(writes()[0]?.url ?? "").searchParams.get("due")).toBe("null");
+    await run({ card: "c2", due: "" });
+    expect(new URL(writes()[1]?.url ?? "").searchParams.get("due")).toBe("null");
+  });
+
+  test("an invalid due date is refused", async () => {
+    const { shown, run } = await setup(true);
+    for (const due of ["2026-02-30", "next week", "17/12/2026"]) {
+      expect(await run({ card: "c1", due })).toContain("not a valid date");
+    }
+    expect(shown).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("a batch with labels and due dates is one confirm card", async () => {
+    const { shown, run } = await setup(true);
+    const answer = await run({
+      updates: [
+        { card: "c1", labels_add: ["Brand new"], due: "2026-12-17" },
+        { card: "c2", labels_add: ["Brand new", "Väntar på svar"], labels_remove: [], due: null },
+      ],
+    });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.content).toContain("due: none → Thu 17 Dec 2026");
+    expect(shown[0]?.content).toContain("due: Thu 17 Dec 2026 → none");
+    // the new label is created once for the whole batch: 1 create, 3 adds, 2 due writes
+    expect(writes().filter((w) => w.url.includes("/1/labels?"))).toHaveLength(1);
+    expect(writes().filter((w) => w.url.includes("/idLabels?"))).toHaveLength(3);
+    expect(answer).toContain("Updated 2 cards");
   });
 
   test("not logged in", async () => {
