@@ -53,6 +53,7 @@ describe("trello_create_card", () => {
     expect(shown[0]?.summary).toContain("Do it");
     expect(shown[0]?.summary).toContain("Denna Vecka");
     expect(shown[0]?.content).toBe("# Why");
+    expect(shown[0]?.markdown).toBe("# Why");
     expect(posts()).toHaveLength(1);
     expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ idList: "l2", name: "Do it", desc: "# Why", pos: "top" });
     expect(answer).toContain("https://trello.com/c/sl");

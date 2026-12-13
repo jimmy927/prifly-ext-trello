@@ -91,6 +91,7 @@ export function createCardTool(world: () => World | null): ExtensionTool {
           title: "Create a Trello card",
           summary: `Create "${title}" at the ${position} of ${list.name} on ${board.name}`,
           content: description,
+          markdown: description,
           details: [`board: ${board.name} (${board.id})`, `column: ${list.name} (${list.id})`, `position: ${position}`, `title: ${title}`].join("\n"),
         });
         if (!confirmed) return CANCELLED;

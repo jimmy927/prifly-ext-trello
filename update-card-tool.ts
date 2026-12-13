@@ -121,17 +121,39 @@ function names(raw: unknown): string[] | null {
   });
 }
 
-function describe(plan: Planned): string[] {
+/**
+ * The changes, a line each. `name` writes a column or label name; `texts`
+ * false leaves out the comment and the description, which are Markdown of
+ * their own.
+ */
+function describe(plan: Planned, name: (given: string) => string = (given) => given, texts = true): string[] {
   const lines: string[] = [];
-  if (plan.list !== null) lines.push(`move: ${plan.from} → ${plan.list.name} (${plan.position})`);
-  if (plan.comment !== "") lines.push(`comment: ${plan.comment}`);
-  if (plan.append !== "") lines.push(`append to description: ${plan.append}`);
-  for (const entry of plan.add) lines.push(`label: + ${entry.name}${entry.existing === null ? ` (new, ${entry.color})` : ""}`);
-  for (const name of plan.already) lines.push(`label: ${name} (already on the card)`);
-  for (const entry of plan.remove) lines.push(`label: − ${entry.name}`);
+  if (plan.list !== null) lines.push(`move: ${name(plan.from)} → ${name(plan.list.name)} (${plan.position})`);
+  if (texts && plan.comment !== "") lines.push(`comment: ${plan.comment}`);
+  if (texts && plan.append !== "") lines.push(`append to description: ${plan.append}`);
+  for (const entry of plan.add) lines.push(`label: + ${name(entry.name)}${entry.existing === null ? ` (new, ${entry.color})` : ""}`);
+  for (const label of plan.already) lines.push(`label: ${name(label)} (already on the card)`);
+  for (const entry of plan.remove) lines.push(`label: − ${name(entry.name)}`);
   if (plan.due !== undefined) lines.push(`due: ${showDue(plan.info.due)} → ${showDue(plan.due)}`);
   if (plan.archive) lines.push("archive");
   return lines;
+}
+
+/** A card, column or label name as literal text inside Markdown. */
+const plain = (name: string): string => name.replace(/[\\`*_[\]<>#~|&]/g, "\\$&");
+
+/** The text whole, as a Markdown blockquote. */
+const quote = (body: string): string =>
+  body.split(/\r\n|\r|\n/).map((line) => (line === "" ? ">" : `> ${line}`)).join("\n");
+
+/** One card of the confirm card as Markdown; blank lines keep the blocks apart. */
+function formatted(plan: Planned): string {
+  const parts = [`**${plain(plan.info.name)}** (in ${plain(plan.from)})`];
+  const short = describe(plan, plain, false);
+  if (short.length > 0) parts.push(short.map((line) => `- ${line}`).join("\n"));
+  if (plan.comment !== "") parts.push("Comment:", quote(plan.comment));
+  if (plan.append !== "") parts.push("Added to the description:", quote(plan.append));
+  return parts.join("\n\n");
 }
 
 async function run(
@@ -316,6 +338,7 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
           title: plans.length === 1 ? "Change a Trello card" : "Change Trello cards",
           summary,
           content: blocks.join("\n\n"),
+          markdown: plans.map(formatted).join("\n\n---\n\n"),
           details: plans.map((plan) => `${plan.info.name} (${plan.info.id}) ${plan.info.url}`).join("\n"),
         });
         if (!confirmed) return CANCELLED;

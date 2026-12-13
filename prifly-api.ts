@@ -268,6 +268,8 @@ export type ConfirmSpec = {
   summary: string;
   /** The human part (a description), plain text under the summary; "" or left out draws no box. */
   content?: string;
+  /** Markdown drawn formatted in place of `content`; an older prifly ignores it and shows `content`. */
+  markdown?: string;
   /** The technical part, folded under a "Details" toggle. */
   details: string;
 };

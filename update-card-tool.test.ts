@@ -78,6 +78,25 @@ describe("trello_update_card", () => {
     expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({ text: "obsolete" });
   });
 
+  test("markdown quotes the comment and description whole; content is unchanged", async () => {
+    const { shown, run } = await setup(true);
+    const body = "**bold**\n\n- one\n- two";
+    await run({ card: "c1", comment: body, description_append: "## Head" });
+    expect(shown[0]?.markdown).toBe(
+      "**One** (in Inbox)\n\nComment:\n\n> **bold**\n>\n> - one\n> - two\n\nAdded to the description:\n\n> ## Head",
+    );
+    expect(shown[0]?.content).toBe(`“One” (in Inbox)\n  comment: ${body}\n  append to description: ## Head`);
+  });
+
+  test("markdown escapes a card's name", async () => {
+    const { shown, run } = await setup(true);
+    cardsById["c3"] = { ...cardsById["c1"]!, id: "c3", name: "a*b_c" };
+    await run({ card: "c3", archive: true });
+    delete cardsById["c3"];
+    expect(shown[0]?.markdown).toBe("**a\\*b\\_c** (in Inbox)\n\n- archive");
+    expect(shown[0]?.content).toContain("a*b_c");
+  });
+
   test("append keeps the old description under a blank line", async () => {
     const { run } = await setup(true);
     await run({ card: "c1", description_append: "more" });
@@ -123,6 +142,9 @@ describe("trello_update_card", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0]?.content).toContain("One");
     expect(shown[0]?.content).toContain("Two");
+    expect(shown[0]?.markdown).toBe(
+      "**One** (in Inbox)\n\n- move: Inbox → Backlog (bottom)\n\n---\n\n**Two** (in Backlog)\n\n- archive\n\nComment:\n\n> dup",
+    );
     expect(writes()).toHaveLength(3);
     expect(answer).toContain("Updated 2 cards");
   });
