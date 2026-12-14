@@ -24,6 +24,7 @@ const state = (links: Record<string, string[]>): State => ({
   board: "",
   boardName: "",
   links,
+  unlinked: {},
   ignored: [],
   member: "",
   migrated: false,

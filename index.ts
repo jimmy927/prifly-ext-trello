@@ -22,6 +22,8 @@ import { createCardTool } from "./create-card-tool";
 import { updateCardTool } from "./update-card-tool";
 import { cardFace, cardItem, shortDate } from "./card-face";
 import { cardPrompt } from "./card-prompt";
+import { contextOf, statusOf } from "./card-status";
+import { canJudge, createJudge, type Judge } from "./judge";
 import { LINK_ACTION, withLink } from "./link-actions";
 import { readTools } from "./read-tools";
 import type {
@@ -38,6 +40,7 @@ import type {
   LaunchItemFile,
 } from "./prifly-api";
 import { knownSessions, linkedSessions, sessionById } from "./session-lookup";
+import { titleLinks } from "./title-match";
 import { isSetupKey, runSetup, setupChoices, setupTail } from "./setup";
 import {
   archiveSettings,
@@ -66,6 +69,7 @@ import {
   changeState,
   configFromSettings,
   creds,
+  linkByTitle,
   linkCard,
   listNamed,
   load,
@@ -77,6 +81,12 @@ import {
 } from "./world";
 
 let world: World | null = null;
+let judge: Judge | null = null;
+
+/** Whether this prifly draws a card's status; without it the board is as it always was. */
+function hasStatus(api: ExtensionApi): boolean {
+  return api.features?.includes("launch-status") === true;
+}
 
 export async function activate(api: ExtensionApi): Promise<() => void> {
   world = await load(api);
@@ -95,6 +105,7 @@ export async function activate(api: ExtensionApi): Promise<() => void> {
     updateCardTool(() => world),
     ...readTools(() => world),
   ]);
+  if (canJudge(api)) judge = await createJudge(api, { world: () => world });
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   const arm = () => {
@@ -119,6 +130,7 @@ export async function activate(api: ExtensionApi): Promise<() => void> {
       // board: an extension that is only enabled should sit quiet, not pester.
       if (ready(here())) {
         await reload(here());
+        await matchTitles(here());
         show();
       }
     } catch (caught) {
@@ -132,6 +144,8 @@ export async function activate(api: ExtensionApi): Promise<() => void> {
   return () => {
     stopped = true;
     if (timer !== null) clearInterval(timer);
+    judge?.stop();
+    judge = null;
     world = null;
   };
 }
@@ -242,27 +256,58 @@ export async function choices(
   const setup = await setupChoices(at);
   if (setup !== null) return setup;
   if (at.cards.length === 0) await reload(at);
+  await matchTitles(at);
   const words = query.trim().toLowerCase();
   const ignored = new Set(at.state.ignored);
-  return {
-    columns: at.lists.map((list) => ({ id: list.id, name: list.name })),
-    items: at.cards
+  const withStatus = hasStatus(at.api);
+  const now = Date.now();
+  const items = at.cards
       // The board, or — when the reader asked for them — only the ignored.
       .filter((card) => ignored.has(card.shortLink) === at.showIgnored)
       .filter((card) => matches(card, words))
-      .map((card) =>
-        linkable(
-          ignorable(
-            imported(
-              cardFace(card, tone(card, listName(at, card.idList), at.config)),
-              sessionsOf(at, card.shortLink),
-            ),
-            ignored.has(card.shortLink),
-          ),
-        ),
-      ),
+      .map((card) => {
+        const sessions = sessionsOf(at, card.shortLink);
+        const status = withStatus
+          ? statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
+          : null;
+        const face = imported(
+          cardFace(card, tone(card, listName(at, card.idList), at.config)),
+          sessions,
+          status !== null,
+        );
+        return linkable(
+          ignorable(status === null ? face : { ...face, status }, ignored.has(card.shortLink)),
+        );
+      });
+  // The model is asked in the background, never waited for: its answer comes
+  // back through `launchChanged`, which has the board ask again.
+  judge?.consider();
+  return {
+    columns: at.lists.map((list) => ({ id: list.id, name: list.name })),
+    items,
     actions: [ignoredRow(at), ...setupTail(at)],
   };
+}
+
+/**
+ * A session whose title says "Trello 12" is linked to card 12, the way a
+ * hand-made link is. Only what is new is written, and a link the reader took
+ * off by hand is not put back.
+ */
+async function matchTitles(at: World): Promise<void> {
+  if (!hasStatus(at.api)) return;
+  try {
+    const pairs = titleLinks(at.api.sessions(), at.cards, at.state);
+    if (pairs.length === 0) return;
+    let added = 0;
+    await changeState(at, (state) => {
+      added = 0;
+      for (const [sessionId, shortLink] of pairs) if (linkByTitle(state, sessionId, shortLink)) added += 1;
+    });
+    if (added > 0) at.api.log("linked_by_title", { count: added });
+  } catch (caught) {
+    at.api.log("title_match_failed", { message: message(caught) });
+  }
 }
 
 /** The row at the end of the board that switches to the ignored cards, and back. */
@@ -309,13 +354,18 @@ function linkable(face: LaunchChoice): LaunchChoice {
  * tints the card, and picking it asks first — typing anything into that row
  * starts another session anyway, for the times that is what is wanted.
  */
-function imported(face: LaunchChoice, sessions: ExtensionSession[]): LaunchChoice {
+function imported(
+  face: LaunchChoice,
+  sessions: ExtensionSession[],
+  hasStatus = false,
+): LaunchChoice {
   if (sessions.length === 0) return face;
   const names = sessions.map((session) => `“${short(session.title, 50)}”`).join(", ");
   return {
     ...face,
     started: true,
-    detail: `Already a session: ${names}`,
+    // A status says it better than a line naming the session does.
+    ...(hasStatus ? {} : { detail: `Already a session: ${names}` }),
     input: {
       title: `Already a session: ${names}. Type “again” to start another one anyway.`,
       placeholder: "again",

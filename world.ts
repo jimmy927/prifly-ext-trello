@@ -37,6 +37,11 @@ export type State = {
   /** The cards (by short link) each session was started from or linked to, oldest first. */
   links: Record<string, string[]>;
   /**
+   * Links the reader took off by hand, by session: matching titles by card
+   * number never puts them back. Linking the pair again clears it.
+   */
+  unlinked: Record<string, string[]>;
+  /**
    * Cards the reader said never to start a session from, by short link: not
    * software work at all. Left off the board, and listed on their own.
    */
@@ -200,6 +205,7 @@ export function parseState(value: unknown): State {
     board: typeof raw.board === "string" ? raw.board : "",
     boardName: typeof raw.boardName === "string" ? raw.boardName : "",
     links: cardLists(raw.links),
+    unlinked: cardLists(raw.unlinked),
     ignored: Array.isArray(raw.ignored)
       ? raw.ignored.filter((id): id is string => typeof id === "string")
       : [],
@@ -238,12 +244,30 @@ export function cardLists(raw: unknown): Record<string, string[]> {
 
 /** The card added to the session's, once; the ones it already carries stay. */
 export function linkCard(state: State, sessionId: string, shortLink: string): void {
+  forgetUnlinked(state, sessionId, shortLink);
   const cards = state.links[sessionId] ?? [];
   if (!cards.includes(shortLink)) state.links[sessionId] = [...cards, shortLink];
 }
 
-/** The card taken off the session; a session left with none is forgotten. */
+/** A link the session's title names, unless the reader unlinked that pair by hand. */
+export function linkByTitle(state: State, sessionId: string, shortLink: string): boolean {
+  if (state.unlinked[sessionId]?.includes(shortLink) === true) return false;
+  const cards = state.links[sessionId] ?? [];
+  if (cards.includes(shortLink)) return false;
+  state.links[sessionId] = [...cards, shortLink];
+  return true;
+}
+
+function forgetUnlinked(state: State, sessionId: string, shortLink: string): void {
+  const rest = (state.unlinked[sessionId] ?? []).filter((card) => card !== shortLink);
+  if (rest.length === 0) delete state.unlinked[sessionId];
+  else state.unlinked[sessionId] = rest;
+}
+
+/** The card taken off the session, and remembered as taken off; a session left with none is forgotten. */
 export function unlinkCard(state: State, sessionId: string, shortLink: string): void {
+  const taken = state.unlinked[sessionId] ?? [];
+  if (!taken.includes(shortLink)) state.unlinked[sessionId] = [...taken, shortLink];
   const cards = (state.links[sessionId] ?? []).filter((card) => card !== shortLink);
   if (cards.length === 0) delete state.links[sessionId];
   else state.links[sessionId] = cards;

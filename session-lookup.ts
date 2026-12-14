@@ -38,3 +38,26 @@ export function linkedSessions(
   }
   return api.sessions().filter((session) => links[session.id]?.includes(shortLink) === true);
 }
+
+/** Whether this prifly says what a session's brief holds, whether it asks and when it is snoozed. */
+export function hasSessionFacts(api: ExtensionApi): boolean {
+  return api.features?.includes("session-facts") === true;
+}
+
+/**
+ * The sessions linked to this card, in the order they were linked (oldest
+ * first). The facts of a session are read only where prifly offers them.
+ */
+export function linkedInOrder(
+  api: ExtensionApi,
+  links: Record<string, string[]>,
+  shortLink: string,
+): ExtensionSession[] {
+  const facts = hasSessionFacts(api);
+  return Object.entries(links).flatMap(([sessionId, shortLinks]) => {
+    if (!shortLinks.includes(shortLink)) return [];
+    const session = sessionById(api, sessionId);
+    if (session === null) return [];
+    return [facts ? session : { id: session.id, title: session.title, cwd: session.cwd, state: session.state }];
+  });
+}

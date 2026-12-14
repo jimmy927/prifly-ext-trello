@@ -150,7 +150,21 @@ export type LaunchChoice = {
   badges?: LaunchBadges;
   /** A session was already started from it; the board tints the card. */
   started?: boolean;
+  /**
+   * Where it stands now: the board tints the card in `tone`'s colour, in place
+   * of `started`'s blue, and says `text` on a line of its own under the title.
+   * Where `api.features` includes "launch-status": an older prifly refuses the
+   * whole item.
+   */
+  status?: LaunchStatus;
 };
+
+/**
+ * Where a board's item stands, in a few words and a colour. By convention
+ * critical is the reader's move, warning somebody else's, info being worked
+ * on, and good finished.
+ */
+export type LaunchStatus = { tone: DecorationTone; text: string };
 
 /**
  * What a launcher offers, as a board: the columns, and the items in them.
@@ -227,7 +241,44 @@ export type Launch = {
 };
 
 /** A session the host knows, for an extension to match its things against. */
-export type ExtensionSession = { id: string; title: string; cwd: string; state: string };
+export type ExtensionSession = {
+  id: string;
+  title: string;
+  cwd: string;
+  state: string;
+  /**
+   * The session's own status lists: what is done, what is next, what is
+   * blocked, and what is blocked on the reader. Absent when it has no brief.
+   * Where `api.features` includes "session-facts".
+   */
+  brief?: { done: string[]; next: string[]; blocked: string[]; blockedOnYou: string[] };
+  /** True while it asks the reader something. "session-facts". */
+  asksYou?: boolean;
+  /** When a snooze on it ends, as an ISO time; absent when it is not snoozed. "session-facts". */
+  snoozedUntil?: string;
+  /** True when the reader archived the session; absent otherwise. "session-facts". */
+  archived?: boolean;
+};
+
+/** How much model an ask needs; this extension asks for "balanced". */
+export type LlmTier = "fast" | "balanced" | "strong";
+
+export type LlmRequest = {
+  tier: LlmTier;
+  system: string;
+  prompt: string;
+  /** JSON Schema the answer must follow: `text` is then that JSON. */
+  schema?: Record<string, unknown>;
+  maxTokens?: number;
+};
+
+/** The model's text, or why there is none (`reason` is a sentence for a person). */
+export type LlmAnswer =
+  | { ok: true; text: string; model: string; backend: "claude" | "codex" | "provider" }
+  | { ok: false; code: "no-model" | "not-allowed" | "capped" | "failed"; reason: string };
+
+/** `api.llm`: ask a model without holding a key. Where `api.features` includes "llm-ask". */
+export type ExtensionLlmApi = { ask(request: LlmRequest): Promise<LlmAnswer> };
 
 /** A setting's value: a box, a number, a line of text, or the options ticked. */
 export type SettingValue = boolean | number | string | string[];
@@ -337,6 +388,13 @@ export type ExtensionApi = {
   state?: ExtensionStateApi;
   /** The vault entries this extension's manifest names. Absent on a prifly without a vault. */
   vault?: ExtensionVaultApi;
+  /** Ask a model through what the reader has set up. Where `api.features` includes "llm-ask". */
+  llm?: ExtensionLlmApi;
+  /**
+   * What `choices` answers for the launcher has changed: a window that has it
+   * open asks again. Where `api.features` includes "launch-status".
+   */
+  launchChanged?(launchId: string): void;
   /** The extension's own secrets. Where `api.features` includes "secrets". */
   secrets?: ExtensionSecretsApi;
   /**

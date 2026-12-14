@@ -20,6 +20,8 @@ export type TrelloList = { id: string; name: string };
 export type TrelloCard = {
   id: string;
   shortLink: string;
+  /** The number Trello shows on the card ("#12"); absent from a card read without it. */
+  idShort?: number;
   name: string;
   desc: string;
   url: string;
@@ -85,7 +87,46 @@ export function cards(board: string, creds: Creds): Promise<TrelloCard[]> {
     filter: "open",
     members: "true",
     member_fields: "fullName,username",
-    fields: "id,shortLink,name,desc,url,idList,due,dueComplete,dateLastActivity,labels,badges",
+    fields: "id,shortLink,idShort,name,desc,url,idList,due,dueComplete,dateLastActivity,labels,badges",
+  });
+}
+
+/** One comment on one card of a board, as the whole board's comments list them. */
+export type BoardComment = {
+  /** The short link of the card it is on. */
+  card: string;
+  at: string;
+  /** The writer's name, and the username that tells whose it is. */
+  by: string;
+  username: string;
+  text: string;
+};
+
+type BoardCommentAction = {
+  date?: string;
+  memberCreator?: { fullName?: string; username?: string };
+  data?: { text?: string; card?: { shortLink?: string } };
+};
+
+/** The newest comments of the whole board in one call, newest first; Trello caps it at 1000. */
+export async function boardComments(board: string, creds: Creds): Promise<BoardComment[]> {
+  const actions = await get<BoardCommentAction[]>(`/boards/${board}/actions`, creds, {
+    filter: "commentCard",
+    limit: "1000",
+  });
+  return actions.flatMap((action) => {
+    const card = action.data?.card?.shortLink;
+    const text = action.data?.text;
+    if (typeof card !== "string" || typeof text !== "string") return [];
+    return [
+      {
+        card,
+        at: action.date ?? "",
+        by: action.memberCreator?.fullName ?? action.memberCreator?.username ?? "someone",
+        username: action.memberCreator?.username ?? "",
+        text,
+      },
+    ];
   });
 }
 

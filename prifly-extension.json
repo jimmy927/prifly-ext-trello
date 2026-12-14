@@ -6,6 +6,10 @@
   "main": "index.ts",
   "prompt": "prompt.md",
   "vault": ["trello"],
+  "llm": {
+    "tiers": ["balanced"],
+    "why": "To say whose move each card on your board is, the card titles, descriptions, comments and the status lines of the sessions on them are sent to your own Claude login. Nothing is sent to anyone else."
+  },
   "settings": [
     {
       "id": "cwd",

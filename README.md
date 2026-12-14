@@ -93,6 +93,16 @@ In it you can
 - **start a session from a card** — the button in the card, its right-click
   menu, or a double-click on it. The card moves to the `inProgress` column
   (In Progress) as the session starts;
+- **see whose move it is** — on a prifly that has it, a card with something
+  going on is tinted and says in one short line whose move it is. Red is your
+  move, amber is waiting on someone else, blue is being worked on, green is
+  finished. The sessions' own status shows at once; about 20 seconds later a
+  model fills in the rest. For that, the card titles, descriptions, comments
+  and the status lines of the sessions are sent to your own Claude login (never
+  to anyone else), and only while the board is open. With no model, or if you
+  say no, you still get what the sessions say. A session whose title says
+  "Trello 12" is linked to card number 12 by itself; unlink it from its chip
+  and it stays unlinked;
 - **filter** — by title, description, label, member or card id. The columns
   stay put while the cards thin out, so the board still reads as your board.
 
@@ -192,7 +202,8 @@ A card is normally started once, so a card that already has a session is
 tinted on the board (prifly's `started` on a choice), and picking it asks first: type "again"
 (or anything) into the row that appears to start a second session anyway. The
 Start button of a card opened for reading only says which session it already
-is. Once that session is deleted, the card is plain again.
+is. Once that session is deleted, the card is plain again. A card that has a
+status is tinted in the status colour instead, and says its line.
 
 ## Writing an extension
 

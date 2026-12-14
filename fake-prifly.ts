@@ -1,5 +1,13 @@
 import { type FakeState, fakeState } from "./fake-state";
-import type { ExtensionApi, SettingValues, VaultFileRequest, VaultFileResult } from "./prifly-api";
+import type {
+  ExtensionApi,
+  ExtensionSession,
+  LlmAnswer,
+  LlmRequest,
+  SettingValues,
+  VaultFileRequest,
+  VaultFileResult,
+} from "./prifly-api";
 
 /** The three things this extension needs of a prifly: `supported` wants all of them. */
 export type Needed = "settings" | "state" | "secrets";
@@ -15,6 +23,12 @@ export type FakePrifly = {
   filed: { name: string; request: VaultFileRequest }[];
   forgotten: string[];
   logs: string[];
+  /** The sessions `api.sessions()` lists; change it to change what prifly says. */
+  sessions: ExtensionSession[];
+  /** Every ask the extension made of the model. */
+  asks: LlmRequest[];
+  /** The ids `api.launchChanged` was called with. */
+  changed: string[];
 };
 
 export type FakeOptions = {
@@ -27,6 +41,13 @@ export type FakeOptions = {
   settings?: SettingValues;
   /** A database that outlives this api, as prifly's does across a restart. */
   database?: FakeState;
+  /** Features beyond settings, state and secrets: "launch-status", "llm-ask", "session-facts". */
+  features?: string[];
+  sessions?: ExtensionSession[];
+  /** The model: what each ask is answered with. Left out, `api.llm` is not there. */
+  llm?: (request: LlmRequest) => Promise<LlmAnswer> | LlmAnswer;
+  /** Called by `api.launchChanged`, after it is recorded. */
+  onLaunchChanged?: (launchId: string) => void;
 };
 
 /** A prifly's api for one extension, in memory: settings, `api.state` and the vault. */
@@ -65,11 +86,31 @@ export function fakePrifly(folder: string, options: FakeOptions = {}): FakePrifl
       return entries.delete(name);
     },
   };
+  const sessions = options.sessions ?? [];
+  const asks: LlmRequest[] = [];
+  const changed: string[] = [];
+  const ask = options.llm;
   const api = {
     folder,
-    features: (["settings", "state", "secrets"] as const).filter(
-      (feature) => !lacks.has(feature),
-    ),
+    features: [
+      ...(["settings", "state", "secrets"] as const).filter((feature) => !lacks.has(feature)),
+      ...(options.features ?? []),
+    ],
+    sessions: () => result.sessions,
+    ...(ask === undefined
+      ? {}
+      : {
+          llm: {
+            ask: async (request: LlmRequest) => {
+              asks.push(request);
+              return await ask(request);
+            },
+          },
+        }),
+    launchChanged: (launchId: string) => {
+      changed.push(launchId);
+      options.onLaunchChanged?.(launchId);
+    },
     log: (event: string, fields?: Record<string, unknown>) =>
       logs.push(`${event} ${JSON.stringify(fields ?? {})}`),
     vault,
@@ -77,5 +118,6 @@ export function fakePrifly(folder: string, options: FakeOptions = {}): FakePrifl
     ...(lacks.has("settings") ? {} : { settings: options.settings ?? {} }),
     ...(lacks.has("state") ? {} : { state: database }),
   } as unknown as ExtensionApi;
-  return { api, database, secrets, entries, filed, forgotten, logs };
+  const result: FakePrifly = { api, database, secrets, entries, filed, forgotten, logs, sessions, asks, changed };
+  return result;
 }
