@@ -98,9 +98,10 @@ In it you can
   move, amber is waiting on someone else, blue is being worked on, green is
   finished. The sessions' own status shows at once; about 20 seconds later a
   model fills in the rest. For that, the card titles, descriptions, comments
-  and the status lines of the sessions are sent to your own Claude login (never
-  to anyone else), and only while the board is open. With no model, or if you
-  say no, you still get what the sessions say. A session whose title says
+  and the status lines of the sessions are sent to the model set for the
+  Balanced tier in prifly's Settings, Models, and only while the board is open.
+  With no model, or if you say no, you still get what the sessions say. A
+  session whose title says
   "Trello 12" is linked to card number 12 by itself; unlink it from its chip
   and it stays unlinked;
 - **filter** — by title, description, label, member or card id. The columns

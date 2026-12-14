@@ -11,8 +11,9 @@
  * arms one timer that does.
  *
  * What goes to the model: card titles, descriptions, comments and the
- * sessions' status lines, to the reader's own Claude login. What comes back
- * is checked here; none of it, and none of what was sent, is ever logged.
+ * sessions' status lines, to the model set for the Balanced tier in prifly's
+ * Settings, Models. What comes back is checked here; none of it, and none of
+ * what was sent, is ever logged.
  */
 
 import {
