@@ -29,6 +29,7 @@ import {
   createFinder,
   FIND_ID,
   type Finder,
+  OPEN_PREFIX,
   REJECT_PREFIX,
   searchable,
 } from "./find-session";
@@ -366,7 +367,7 @@ function ignorable(face: LaunchChoice, ignored: boolean): LaunchChoice {
  * A card can be linked to a session: "Link to session…", just before the
  * destructive "Archive card", opens prifly's session picker. Above it, on a
  * card no session is on, "Find its session"; once the card asks about one it
- * found, the two answers come first in the menu.
+ * found, opening that one and the two answers come first in the menu.
  */
 function linkable(face: LaunchChoice, search: readonly DecorationAction[]): LaunchChoice {
   const own = face.actions ?? [];
@@ -675,6 +676,8 @@ async function carryOut(
     if (finder === null) throw new Error("This prifly cannot ask a model yet: update it.");
     return finder.start(card);
   }
+  if (actionId.startsWith(OPEN_PREFIX))
+    return openFound(at, key, actionId.slice(OPEN_PREFIX.length));
   if (actionId.startsWith(ACCEPT_PREFIX))
     return await link(at, key, actionId.slice(ACCEPT_PREFIX.length));
   if (actionId.startsWith(REJECT_PREFIX))
@@ -714,6 +717,20 @@ async function link(at: World, key: string, sessionId: string): Promise<string> 
   at.api.log("linked", { card: key, session: sessionId.slice(0, 8) });
   const title = sessionById(at.api, sessionId)?.title;
   return `Linked to ${title ?? sessionId.slice(0, 8)}`;
+}
+
+/**
+ * The suggested session shown, so the reader can tell whether it is the
+ * card's. Nothing is linked and the card keeps asking. prifly leaves the
+ * board open on top of the session, so the answer says how to see it.
+ */
+function openFound(at: World, key: string, sessionId: string): string {
+  if (at.api.openSession === undefined) throw new Error("This prifly cannot open a session from here yet: update it.");
+  const title = sessionById(at.api, sessionId)?.title;
+  if (title === undefined) throw new Error("That session is no longer in prifly.");
+  at.api.openSession(sessionId);
+  at.api.log("find_session_opened", { card: key, session: sessionId.slice(0, 8) });
+  return `“${title}” is open behind the board: press Escape to see it.`;
 }
 
 /** A suggested session that is not the card's: remembered, so neither a search nor its title links it. */

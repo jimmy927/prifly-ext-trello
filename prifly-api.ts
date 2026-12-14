@@ -441,6 +441,12 @@ export type ExtensionApi = {
   features?: readonly string[];
   /** The sessions in the sidebar now: running, and the last hours of history. An older one is looked up with `session`. */
   sessions(): ExtensionSession[];
+  /**
+   * Shows the session in the window that was clicked, as a click on its
+   * sidebar row would. Only inside a handler for the reader's click; throws
+   * elsewhere. Where `api.features` includes "open-session".
+   */
+  openSession?(sessionId: string): void;
   /** One session by its full id, however old: the sidebar's, else the history index's as "ended"; null when unknown. Offered when `features` has "session-lookup". */
   session?(id: string): ExtensionSession | null;
   /** A line in the host's log, under `ext.<id>.<event>`. */

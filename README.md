@@ -108,10 +108,12 @@ In it you can
   card no session is on. The card, its comments, and the titles, folders,
   branches and status lines of your sessions go to the model set for the
   Balanced tier in prifly's Settings, Models. A little later the card asks "Is
-  “…” its session?", and its menu has "Link to “…”" and "Not its session".
-  Nothing is linked until you choose the first, and one you said no to is not
-  suggested for that card again. Sessions archived some time ago are not
-  searched: "Link to session…" lists every one;
+  “…” its session?", and its menu has "Open “…”", "Link to “…”" and "Not its
+  session". The first shows you the session behind the board (press Escape to
+  see it) and links nothing; the card keeps asking. Nothing is linked until you
+  choose "Link to “…”", and one you said no to is not suggested for that card
+  again. Sessions archived some time ago are not searched: "Link to session…"
+  lists every one;
 - **filter** — by title, description, label, member or card id. The columns
   stay put while the cards thin out, so the board still reads as your board.
 

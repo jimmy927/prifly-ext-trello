@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { askQueue } from "./ask-queue";
 import { fakePrifly, type FakePrifly } from "./fake-prifly";
 import { ANSWER_MS, createFinder, parseFound } from "./find-session";
-import { action, activate, choices } from "./index";
+import { action, activate, choices, open } from "./index";
 import type { ExtensionSession, LaunchBoard, LaunchChoice, LlmAnswer, LlmRequest } from "./prifly-api";
 import { load } from "./world";
 
@@ -122,6 +122,28 @@ describe("Find its session", () => {
     expect(linked?.started).toBe(true);
     expect(linked?.status).toBeUndefined();
     expect(ids(linked)).toEqual(["ignore", "link", "archive"]);
+  });
+
+  test("the suggested session can be opened first: nothing is linked and the card keeps asking", async () => {
+    const fake = await running(SESSIONS, finds("onboarding-flow"), {}, ["launch-status", "llm-ask", "session-facts", "open-session"]);
+    const opened: string[] = [];
+    fake.api.openSession = (id) => void opened.push(id);
+    await action("aaa", "find-session");
+    await until(asksAbout(FOUND));
+    expect((await face("aaa"))?.actions?.slice(0, 3).map((one) => one.label)).toEqual([
+      "Open “onboarding-flow”",
+      "Link to “onboarding-flow”",
+      "Not its session",
+    ]);
+    expect(await action("aaa", "open-session:id-2")).toBe("“onboarding-flow” is open behind the board: press Escape to see it.");
+    expect(opened).toEqual(["id-2"]);
+    expect(stateOf(fake).links).toBeUndefined();
+    expect((await face("aaa"))?.status?.text).toBe(FOUND);
+    await expect(action("aaa", "open-session:gone")).rejects.toThrow("That session is no longer in prifly.");
+    expect(opened).toEqual(["id-2"]);
+    // "Read it here" is the module's own `open`: it reads the card, and shows no session.
+    await expect(open("card", "aaa")).rejects.toThrow("Trello");
+    expect(opened).toEqual(["id-2"]);
   });
 
   test("what is sent: the card with its comments, each session's facts and the cards it is on", async () => {

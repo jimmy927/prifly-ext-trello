@@ -26,6 +26,13 @@ export const FIND_ID = "find-session";
 /** The session's full id follows, so a click on an old menu cannot mean another session. */
 export const ACCEPT_PREFIX = "accept-session:";
 export const REJECT_PREFIX = "reject-session:";
+/** Shows the suggested session so it can be read first; the card keeps asking. */
+export const OPEN_PREFIX = "open-session:";
+
+/** Whether this prifly lets an extension show a session from a menu click. */
+function canOpen(api: ExtensionApi): boolean {
+  return api.features?.includes("open-session") === true && api.openSession !== undefined;
+}
 
 /** The most sessions one ask names: the newest, as prifly lists them. */
 export const MOST_SESSIONS = 300;
@@ -230,8 +237,10 @@ export function createFinder(api: ExtensionApi, options: FinderOptions): Finder 
     actions(shortLink) {
       const find = finds.get(shortLink);
       if (find?.is === "found") {
+        const title = oneLine(find.title, 40);
         return [
-          { id: `${ACCEPT_PREFIX}${find.session}`, label: `Link to “${oneLine(find.title, 40)}”` },
+          ...(canOpen(api) ? [{ id: `${OPEN_PREFIX}${find.session}`, label: `Open “${title}”` }] : []),
+          { id: `${ACCEPT_PREFIX}${find.session}`, label: `Link to “${title}”` },
           { id: `${REJECT_PREFIX}${find.session}`, label: "Not its session" },
         ];
       }
