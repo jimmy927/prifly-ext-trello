@@ -104,6 +104,20 @@ describe("sessions are linked by the card number in their title", () => {
     expect(links(fake)).toEqual({ s1: ["aaa"] });
   });
 
+  test("a session that appears later gets its chip when the board opens, and only then", async () => {
+    const fake = await running({});
+    const shown: Record<string, unknown>[] = [];
+    Object.assign(fake.api, { show: (bySession: Record<string, unknown>) => shown.push(bySession) });
+    await board();
+    expect(shown).toHaveLength(0);
+    fake.sessions.push(session("s1", "Fix (Trello 1)"));
+    await board();
+    expect(shown).toHaveLength(1);
+    expect(Object.keys(shown[0] ?? {})).toEqual(["s1"]);
+    await board();
+    expect(shown).toHaveLength(1);
+  });
+
   test("nothing new, nothing written", async () => {
     const fake = await running({ sessions: [session("s1", "Fix (Trello 1)")] });
     await board();

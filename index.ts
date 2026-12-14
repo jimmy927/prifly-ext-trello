@@ -262,23 +262,23 @@ export async function choices(
   const withStatus = hasStatus(at.api);
   const now = Date.now();
   const items = at.cards
-      // The board, or — when the reader asked for them — only the ignored.
-      .filter((card) => ignored.has(card.shortLink) === at.showIgnored)
-      .filter((card) => matches(card, words))
-      .map((card) => {
-        const sessions = sessionsOf(at, card.shortLink);
-        const status = withStatus
-          ? statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
-          : null;
-        const face = imported(
-          cardFace(card, tone(card, listName(at, card.idList), at.config)),
-          sessions,
-          status !== null,
-        );
-        return linkable(
-          ignorable(status === null ? face : { ...face, status }, ignored.has(card.shortLink)),
-        );
-      });
+    // The board, or — when the reader asked for them — only the ignored.
+    .filter((card) => ignored.has(card.shortLink) === at.showIgnored)
+    .filter((card) => matches(card, words))
+    .map((card) => {
+      const sessions = sessionsOf(at, card.shortLink);
+      const status = withStatus
+        ? statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
+        : null;
+      const face = imported(
+        cardFace(card, tone(card, listName(at, card.idList), at.config)),
+        sessions,
+        status !== null,
+      );
+      return linkable(
+        ignorable(status === null ? face : { ...face, status }, ignored.has(card.shortLink)),
+      );
+    });
   // The model is asked in the background, never waited for: its answer comes
   // back through `launchChanged`, which has the board ask again.
   judge?.consider();
@@ -304,7 +304,11 @@ async function matchTitles(at: World): Promise<void> {
       added = 0;
       for (const [sessionId, shortLink] of pairs) if (linkByTitle(state, sessionId, shortLink)) added += 1;
     });
-    if (added > 0) at.api.log("linked_by_title", { count: added });
+    if (added > 0) {
+      at.api.log("linked_by_title", { count: added });
+      // The chip is drawn now, not at the next refresh.
+      if (ready(at)) show();
+    }
   } catch (caught) {
     at.api.log("title_match_failed", { message: message(caught) });
   }
