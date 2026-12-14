@@ -96,6 +96,37 @@ describe("settledStatus", () => {
   });
 });
 
+describe("commit hashes in a brief's lines", () => {
+  const done = (item: string) =>
+    settledStatus("Done", [session({ brief: brief({ done: [item] }) })])?.text;
+
+  test("a parenthesised hash goes, before the length is checked", () => {
+    expect(done("Footer narrowed, landed on master (1a2b3c4d)")).toBe("Footer narrowed, landed on master");
+    expect(done("Landed (commit 1a2b3c4d), all checks green")).toBe("Landed, all checks green");
+    expect(done(`${"y".repeat(60)} (${"1a2b3c4d".repeat(5)})`)).toBe("y".repeat(60));
+    expect(briefStatus([session({ brief: brief({ blockedOnYou: ["Land the footer (1a2b3c4d)"] }) })], NOW)).toEqual({
+      tone: "critical",
+      text: "Land the footer",
+    });
+    expect(briefStatus([session({ brief: brief({ blocked: ["CI on the footer (1A2B3C4)"] }) })], NOW)).toEqual({
+      tone: "warning",
+      text: "CI on the footer",
+    });
+  });
+
+  test("an ordinary parenthesis stays", () => {
+    for (const line of [
+      "Shipped it (2 files)",
+      "Shipped it (Trello 12)",
+      "Shipped it (defaced)",
+      "Shipped it (1a2b3c)",
+      "Shipped 1a2b3c4d",
+    ]) {
+      expect(done(line)).toBe(line);
+    }
+  });
+});
+
 describe("statusOf", () => {
   const key = (sessions: ExtensionSession[]) => cardKey(card, "Doing", sessions, NOW);
   const context = (sessions: ExtensionSession[]) => ({ column: "Doing", sessions });

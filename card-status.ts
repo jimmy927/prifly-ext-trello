@@ -83,12 +83,21 @@ export function isWorking(state: string): boolean {
   return state === "starting" || state === "working" || state === "agents";
 }
 
+/** " (1a2b3c4d)" or " (commit 1a2b3c4d)": 7 to 40 hex characters with a digit among them. */
+const COMMIT_HASH =
+  /\s*\((?:(?:commit|sha|hash|revision|rev|at|in|on)\s+)?`?(?=[0-9a-f]*\d)[0-9a-f]{7,40}`?\)/gi;
+
+/** A line of a session's own brief without its commit hashes, which say nothing on a board. */
+function briefLine(item: unknown, max?: number): string {
+  return oneLine(typeof item === "string" ? item.replace(COMMIT_HASH, "") : item, max);
+}
+
 /** The last thing a session lists as done: a line of at most 60 characters, or "Finished". */
 function doneText(sessions: readonly ExtensionSession[]): string {
   for (const session of [...sessions].reverse()) {
     const items = session.brief?.done ?? [];
     for (const item of [...items].reverse()) {
-      const line = oneLine(item, Number.MAX_SAFE_INTEGER);
+      const line = briefLine(item, Number.MAX_SAFE_INTEGER);
       if (line === "") continue;
       return line.length <= DONE_MAX ? line : "Finished";
     }
@@ -126,7 +135,7 @@ export function briefStatus(
   ] as const) {
     for (const session of live) {
       for (const item of session.brief?.[list] ?? []) {
-        const text = oneLine(item);
+        const text = briefLine(item);
         if (text !== "") return { tone, text };
       }
     }
