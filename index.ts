@@ -52,7 +52,9 @@ import {
   dataUrl,
   download,
   fullCard,
+  isDoneColumn,
   moveCard,
+  moveCardTo,
   type Picture,
   pictureOf,
   pictureOfFile,
@@ -361,10 +363,17 @@ export async function move(_launchId: string, key: string, column: string): Prom
   const at = here();
   const auth = creds(at);
   if (auth === null) throw new Error("Not logged in to Trello.");
-  await moveCard(key, column, auth);
+  await moveToColumn(at, auth, key, column);
   at.api.log("moved", { card: key, list: column });
   await reload(at);
   show();
+}
+
+/** A move from the board, a chip or a started session: to the top of a done column. */
+function moveToColumn(at: World, auth: Creds, key: string, idList: string): Promise<void> {
+  return isDoneColumn(listName(at, idList))
+    ? moveCardTo(key, idList, "top", auth)
+    : moveCard(key, idList, auth);
 }
 
 /** Big enough for a screenshot, small enough for a frame on the socket. */
@@ -525,7 +534,7 @@ async function startWork(at: World, key: string): Promise<void> {
   const card = at.cards.find((entry) => entry.shortLink === key);
   if (auth === null || target === undefined || card?.idList === target.id) return;
   try {
-    await moveCard(key, target.id, auth);
+    await moveToColumn(at, auth, key, target.id);
     at.api.log("moved", { card: key, list: target.id, why: "launched" });
     await reload(at);
   } catch (caught) {
@@ -587,7 +596,7 @@ async function carryOut(
   }
   if (actionId.startsWith("move:")) {
     const idList = actionId.slice("move:".length);
-    await moveCard(key, idList, auth);
+    await moveToColumn(at, auth, key, idList);
     at.api.log("moved", { card: key, list: idList });
     const list = at.lists.find((entry) => entry.id === idList)?.name ?? "another list";
     return `Moved “${name}” to ${list}.`;

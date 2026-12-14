@@ -178,7 +178,22 @@ export async function archiveCard(id: string, creds: Creds): Promise<void> {
   if (!response.ok) throw new Error(`Trello could not archive the card: ${response.status}`);
 }
 
-/** Move a card to another list: what the chip's menu does. */
+/**
+ * Whether a list is a done column: named "done", any case. A card moved into
+ * or made in one goes to its top, where it can be found again. Not the `done`
+ * setting, which only picks the cards drawn in the quiet colour.
+ */
+export function isDoneColumn(name: string): boolean {
+  return name.trim().toLowerCase() === "done";
+}
+
+/** Where a card goes in a column: as asked, else the top of a done column and the bottom of any other. */
+export function positionIn(column: string, asked: unknown): "top" | "bottom" {
+  if (asked === "top" || asked === "bottom") return asked;
+  return isDoneColumn(column) ? "top" : "bottom";
+}
+
+/** Move a card to another list, leaving the position to Trello. */
 export async function moveCard(id: string, idList: string, creds: Creds): Promise<void> {
   const response = await fetch(url(`/cards/${id}`, creds, { idList }), { method: "PUT" });
   if (!response.ok) throw new Error(`Trello could not move the card: ${response.status}`);

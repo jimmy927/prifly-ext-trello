@@ -83,7 +83,9 @@ In it you can
 
 - **read a card** — click it, and the description, the checklists, the
   conversation and the attached pictures open over the board;
-- **move a card** — drag it into another column, or use its right-click menu;
+- **move a card** — drag it into another column, or use its right-click menu.
+  A card moved into a column named Done (any case), from here, from its chip or
+  by starting a session, goes to the top of it;
 - **ignore a card** — "Never start a session from this" in its right-click
   menu takes a card that is not software work off the board for good. "Show
   ignored cards" at the end of the board lists them, and "Show on the board
@@ -137,7 +139,8 @@ In it you can
   logged in, each answers in one plain line.
 - **Create a card** — `trello_create_card` (`board` as id, name or link, default
   the chosen board; `column` by name, any case; `title`; optional `description`
-  in Markdown; `position` "bottom" or "top") makes a card as the reader. The
+  in Markdown; `position` "bottom" or "top", by default "top" in a column
+  named Done and "bottom" elsewhere) makes a card as the reader. The
   reader sees a confirm card with board, column, title and description first;
   cancelled, nothing is created ("Not done: you cancelled"). An unknown board
   or column is refused with the valid ones. It answers with the card's URL
@@ -150,7 +153,8 @@ In it you can
   refused before anything is asked or uploaded. It answers with each
   attachment's name and URL.
 - **Update cards** — `trello_update_card` (`card` as link, short id or long id;
-  optional `column` by name, any case, with `position` "bottom" or "top";
+  optional `column` by name, any case, with `position` "bottom" or "top", by
+  default "top" in a column named Done and "bottom" elsewhere;
   `comment` in Markdown; `description_append`, added under a blank line and
   never replacing the description; `labels_add`, label names put on the card
   (a name the board lacks is created, in `label_color` — a Trello colour,

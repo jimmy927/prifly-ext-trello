@@ -5,7 +5,7 @@
  */
 
 import type { ExtensionTool } from "./prifly-api";
-import { boardsOf, createCard, type Creds, lists as listsOf } from "./trello";
+import { boardsOf, createCard, type Creds, lists as listsOf, positionIn } from "./trello";
 import { creds, type World } from "./world";
 
 const NOT_LOGGED_IN =
@@ -54,7 +54,7 @@ export function createCardTool(world: () => World | null): ExtensionTool {
         position: {
           type: "string",
           enum: ["top", "bottom"],
-          description: 'Where in the column: "bottom" (default) or "top".',
+          description: 'Where in the column: "top" or "bottom". Default: "top" in a column named Done, else "bottom".',
         },
       },
       required: ["column", "title"],
@@ -66,7 +66,6 @@ export function createCardTool(world: () => World | null): ExtensionTool {
       const column = text(args["column"]);
       const title = text(args["title"]);
       const description = text(args["description"]);
-      const position = args["position"] === "top" ? "top" : "bottom";
       if (column === "" || title === "") return "Both `column` and `title` are needed.";
       if (at.api.confirm === undefined) {
         return "Not done: this prifly cannot show a confirm card, and Trello is never changed without one. Update prifly.";
@@ -87,6 +86,7 @@ export function createCardTool(world: () => World | null): ExtensionTool {
             : `Not done: "${column}" matches ${matches.length} columns on ${board.name}; ask the reader which.`;
         }
         const list = matches[0];
+        const position = positionIn(list.name, args["position"]);
         const confirmed = await at.api.confirm({
           title: "Create a Trello card",
           summary: `Create "${title}" at the ${position} of ${list.name} on ${board.name}`,

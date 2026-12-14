@@ -16,6 +16,7 @@ import {
   lists as listsOf,
   moveCardTo,
   normalizeCardId,
+  positionIn,
   removeLabel,
   setDescription,
   setDue,
@@ -35,7 +36,7 @@ const text = (raw: unknown): string => (typeof raw === "string" ? raw.trim() : "
 const FIELDS = {
   card: { type: "string", description: "The card: a trello.com/c/ link, short id or long id." },
   column: { type: "string", description: "Move the card to this column (list) of its board, any case." },
-  position: { type: "string", enum: ["top", "bottom"], description: 'Where in the column: "bottom" (default) or "top".' },
+  position: { type: "string", enum: ["top", "bottom"], description: 'Where in the column: "top" or "bottom". Default: "top" in a column named Done, else "bottom".' },
   comment: { type: "string", description: "A comment to post, in Markdown." },
   description_append: {
     type: "string",
@@ -318,7 +319,7 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
             info,
             from: columns.find((entry) => entry.id === info.idList)?.name ?? "(unknown column)",
             list,
-            position: raw["position"] === "top" ? "top" : "bottom",
+            position: positionIn(list?.name ?? "", raw["position"]),
             comment: comm,
             append,
             archive,
