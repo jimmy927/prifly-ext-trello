@@ -48,6 +48,8 @@ export type DecorationAction = {
   confirm?: string | undefined;
   /** Drawn in the danger colour. */
   destructive?: boolean | undefined;
+  /** Shown greyed out and not choosable: it does not apply now. */
+  disabled?: boolean | undefined;
   /**
    * What the reader picks before it runs. `"session"` opens prifly's session
    * picker — every session, ended and archived ones too, searchable — and the
@@ -258,6 +260,8 @@ export type ExtensionSession = {
   snoozedUntil?: string;
   /** True when the reader archived the session; absent otherwise. "session-facts". */
   archived?: boolean;
+  /** The branch its checkout is on; absent when prifly knows none. "session-facts". */
+  branch?: string;
 };
 
 /** How much model an ask needs; this extension asks for "balanced". */

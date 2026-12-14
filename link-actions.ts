@@ -11,8 +11,8 @@ export const LINK_ACTION: DecorationAction = {
   pick: "session",
 };
 
-/** The card's menu with the link row just before "Archive card", the destructive one. */
-export function withLink<T extends { id: string }>(actions: readonly T[], link: T): T[] {
+/** The card's menu with the link rows just before "Archive card", the destructive one. */
+export function withLink<T extends { id: string }>(actions: readonly T[], ...links: T[]): T[] {
   const at = actions.findIndex((action) => action.id === "archive");
-  return at === -1 ? [...actions, link] : [...actions.slice(0, at), link, ...actions.slice(at)];
+  return at === -1 ? [...actions, ...links] : [...actions.slice(0, at), ...links, ...actions.slice(at)];
 }

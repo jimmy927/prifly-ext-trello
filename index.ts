@@ -23,6 +23,15 @@ import { updateCardTool } from "./update-card-tool";
 import { cardFace, cardItem, shortDate } from "./card-face";
 import { cardPrompt } from "./card-prompt";
 import { contextOf, statusOf } from "./card-status";
+import { askQueue } from "./ask-queue";
+import {
+  ACCEPT_PREFIX,
+  createFinder,
+  FIND_ID,
+  type Finder,
+  REJECT_PREFIX,
+  searchable,
+} from "./find-session";
 import { canJudge, createJudge, type Judge } from "./judge";
 import { LINK_ACTION, withLink } from "./link-actions";
 import { readTools } from "./read-tools";
@@ -82,6 +91,7 @@ import {
 
 let world: World | null = null;
 let judge: Judge | null = null;
+let finder: Finder | null = null;
 
 /** Whether this prifly draws a card's status; without it the board is as it always was. */
 function hasStatus(api: ExtensionApi): boolean {
@@ -105,7 +115,11 @@ export async function activate(api: ExtensionApi): Promise<() => void> {
     updateCardTool(() => world),
     ...readTools(() => world),
   ]);
-  if (canJudge(api)) judge = await createJudge(api, { world: () => world });
+  if (canJudge(api)) {
+    const ask = askQueue(api);
+    judge = await createJudge(api, { world: () => world, ask });
+    finder = createFinder(api, { world: () => world, ask });
+  }
   let stopped = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   const arm = () => {
@@ -146,6 +160,8 @@ export async function activate(api: ExtensionApi): Promise<() => void> {
     if (timer !== null) clearInterval(timer);
     judge?.stop();
     judge = null;
+    finder?.stop();
+    finder = null;
     world = null;
   };
 }
@@ -267,8 +283,11 @@ export async function choices(
     .filter((card) => matches(card, words))
     .map((card) => {
       const sessions = sessionsOf(at, card.shortLink);
+      // A card being looked for a session for says so instead of whose move it is.
+      const search = finder !== null && searchable(at, card.shortLink) ? finder : null;
       const status = withStatus
-        ? statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
+        ? search?.status(card.shortLink) ??
+          statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
         : null;
       const face = imported(
         cardFace(card, tone(card, listName(at, card.idList), at.config)),
@@ -277,6 +296,7 @@ export async function choices(
       );
       return linkable(
         ignorable(status === null ? face : { ...face, status }, ignored.has(card.shortLink)),
+        search?.actions(card.shortLink) ?? [],
       );
     });
   // The model is asked in the background, never waited for: its answer comes
@@ -344,10 +364,19 @@ function ignorable(face: LaunchChoice, ignored: boolean): LaunchChoice {
 
 /**
  * A card can be linked to a session: "Link to session…", just before the
- * destructive "Archive card", opens prifly's session picker.
+ * destructive "Archive card", opens prifly's session picker. Above it, on a
+ * card no session is on, "Find its session"; once the card asks about one it
+ * found, the two answers come first in the menu.
  */
-function linkable(face: LaunchChoice): LaunchChoice {
-  return { ...face, actions: withLink(face.actions ?? [], LINK_ACTION) };
+function linkable(face: LaunchChoice, search: readonly DecorationAction[]): LaunchChoice {
+  const own = face.actions ?? [];
+  const asks = search.some((row) => row.id.startsWith(ACCEPT_PREFIX));
+  return {
+    ...face,
+    actions: asks
+      ? [...search, ...withLink(own, LINK_ACTION)]
+      : withLink(own, ...search, LINK_ACTION),
+  };
 }
 
 /**
@@ -573,6 +602,7 @@ function typeOf(path: string): string | null {
 export async function launched(_launchId: string, key: string, sessionId: string): Promise<void> {
   const at = here();
   await changeState(at, (state) => linkCard(state, sessionId, key));
+  finder?.clear(key);
   await startWork(at, key);
   show();
 }
@@ -639,6 +669,16 @@ async function carryOut(
     if (picked === undefined) throw new Error("This prifly cannot pick a session yet: update it.");
     return await link(at, key, picked.sessionId);
   }
+  if (actionId === FIND_ID) {
+    const card = at.cards.find((entry) => entry.shortLink === key);
+    if (card === undefined) throw new Error("That card is no longer on the board.");
+    if (finder === null) throw new Error("This prifly cannot ask a model yet: update it.");
+    return finder.start(card);
+  }
+  if (actionId.startsWith(ACCEPT_PREFIX))
+    return await link(at, key, actionId.slice(ACCEPT_PREFIX.length));
+  if (actionId.startsWith(REJECT_PREFIX))
+    return await reject(at, key, actionId.slice(REJECT_PREFIX.length), name);
   if (actionId.startsWith(UNLINK_PREFIX))
     return await unlink(at, key, actionId.slice(UNLINK_PREFIX.length), name);
   if (actionId.startsWith(SUMMARY_PREFIX))
@@ -669,10 +709,20 @@ function unlinkAction(sessionId: string): DecorationAction {
 /** A session that was not started from the card, given its chip anyway — beside the ones it has. */
 async function link(at: World, key: string, sessionId: string): Promise<string> {
   await changeState(at, (state) => linkCard(state, sessionId, key));
+  finder?.clear(key);
   show();
   at.api.log("linked", { card: key, session: sessionId.slice(0, 8) });
   const title = sessionById(at.api, sessionId)?.title;
   return `Linked to ${title ?? sessionId.slice(0, 8)}`;
+}
+
+/** A suggested session that is not the card's: remembered, so neither a search nor its title links it. */
+async function reject(at: World, key: string, sessionId: string, name: string): Promise<string> {
+  await changeState(at, (state) => unlinkCard(state, sessionId, key));
+  finder?.clear(key);
+  at.api.log("find_session_rejected", { card: key, session: sessionId.slice(0, 8) });
+  const title = sessionById(at.api, sessionId)?.title ?? sessionId.slice(0, 8);
+  return `“${title}” will not be suggested for “${name}” again.`;
 }
 
 /**

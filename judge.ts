@@ -16,6 +16,7 @@
  * what was sent, is ever logged.
  */
 
+import { type Ask, askQueue } from "./ask-queue";
 import {
   type AskComment,
   askFacts,
@@ -49,6 +50,8 @@ const DESCRIPTION_CHARS = 1200;
 
 export type JudgeOptions = {
   world: () => World | null;
+  /** The model, shared with whoever else in the extension asks it (`ask-queue.ts`). */
+  ask?: Ask;
   now?: () => number;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -136,6 +139,7 @@ type Outcome = "ok" | "nothing" | "no-model" | "not-allowed" | "capped" | "faile
 
 export async function createJudge(api: ExtensionApi, options: JudgeOptions): Promise<Judge> {
   const now = options.now ?? Date.now;
+  const ask = options.ask ?? askQueue(api);
   const setTimer = options.setTimer ?? ((run, ms) => {
     const handle = setTimeout(run, ms);
     handle.unref?.();
@@ -282,7 +286,7 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
         };
         let answer: LlmAnswer | null = null;
         try {
-          answer = (await api.llm?.ask({ tier: "balanced", system: SYSTEM, schema: SCHEMA, prompt: JSON.stringify(input) })) ?? null;
+          answer = await ask({ tier: "balanced", system: SYSTEM, schema: SCHEMA, prompt: JSON.stringify(input) });
         } catch {
           outcome = "threw";
         }

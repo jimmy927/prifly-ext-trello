@@ -37,8 +37,9 @@ export type State = {
   /** The cards (by short link) each session was started from or linked to, oldest first. */
   links: Record<string, string[]>;
   /**
-   * Links the reader took off by hand, by session: matching titles by card
-   * number never puts them back. Linking the pair again clears it.
+   * Links the reader took off by hand, and sessions they said are not a
+   * card's, by session: matching titles by card number never puts them back,
+   * and "Find its session" never suggests them. Linking the pair again clears it.
    */
   unlinked: Record<string, string[]>;
   /**
