@@ -5,6 +5,7 @@
  */
 
 import { basename } from "node:path";
+import { filePictures } from "./confirm-pictures";
 import type { ExtensionTool } from "./prifly-api";
 import { attach, cardHead, normalizeCardId } from "./trello";
 import { creds, type World } from "./world";
@@ -41,7 +42,7 @@ export function attachFileTool(world: () => World | null): ExtensionTool {
   return {
     name: "trello_attach_file",
     description:
-      "Attach local files of any type (PDF, png, docx…) to a Trello card, as the reader. The reader sees a confirm card with the card's name and each file's name and size, and nothing is uploaded until they confirm. Answers with each attachment's name and URL. A missing file or unknown card is refused and nothing is uploaded.",
+      "Attach local files of any type (PDF, png, docx…) to a Trello card, as the reader. The reader sees a confirm card with the card's name and each file's name and size, pictures drawn, and nothing is uploaded until they confirm. Answers with each attachment's name and URL. A missing file or unknown card is refused and nothing is uploaded.",
     inputSchema: {
       type: "object",
       properties: {
@@ -77,10 +78,14 @@ export function attachFileTool(world: () => World | null): ExtensionTool {
         const head = await cardHead(card, auth).catch(() => null);
         if (head === null) return `Not done: Trello does not know a card "${card}". Nothing was uploaded.`;
         const lines = files.map((file) => `${file.name} (${size(file.bytes)})`);
+        const images = await filePictures(files);
+        const what = `Attach ${files.length} file${files.length === 1 ? "" : "s"} to “${head.name}”`;
+        // Under pictures the card's content box is squeezed until the names
+        // cannot be read, so there they stand in the summary instead.
+        const named = images.length > 0 ? { summary: [what, ...lines].join("\n"), images } : { summary: what, content: lines.join("\n") };
         const confirmed = await at.api.confirm({
           title: "Attach files to a Trello card",
-          summary: `Attach ${files.length} file${files.length === 1 ? "" : "s"} to “${head.name}”`,
-          content: lines.join("\n"),
+          ...named,
           details: [`card: ${head.name} (${head.id})`, ...files.map((file) => `${file.path} ${file.bytes} bytes`)].join("\n"),
         });
         if (!confirmed) return CANCELLED;

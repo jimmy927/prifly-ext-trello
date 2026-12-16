@@ -6,9 +6,13 @@
  * fetches it with its own login and carries the bytes in the card's Markdown.
  * Only what the card shows is changed: the text written to Trello keeps its
  * addresses.
+ *
+ * Files still on disk (`trello_attach_file`) are read from there and drawn
+ * above the card's text.
  */
 
 import { embeds, inlineFiles } from "./card-face";
+import type { ConfirmImage } from "./prifly-api";
 import { type Creds, dataUrl, pictureOf } from "./trello";
 
 /** The most one picture, and all of a card's together, may weigh. */
@@ -37,4 +41,26 @@ export async function withPictures(markdown: string, auth: Creds): Promise<strin
     shown.set(id, data);
   }
   return inlineFiles(markdown, shown);
+}
+
+/** The picture types a confirm card draws. */
+const DRAWN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/**
+ * The pictures among `files`, in their order, for the card that asks about
+ * them. A file that is no picture, is too heavy or cannot be read is left
+ * out: the card still names it.
+ */
+export async function filePictures(files: readonly { path: string; name: string; bytes: number }[]): Promise<ConfirmImage[]> {
+  const shown: ConfirmImage[] = [];
+  let carried = 0;
+  for (const file of files) {
+    const source = Bun.file(file.path);
+    if (!DRAWN.has(source.type) || file.bytes === 0 || file.bytes > PICTURE_LIMIT || carried + file.bytes > PICTURES_LIMIT) continue;
+    const bytes = await source.bytes().catch(() => null);
+    if (bytes === null) continue;
+    carried += bytes.length;
+    shown.push({ bytes, mimeType: source.type, name: file.name });
+  }
+  return shown;
 }

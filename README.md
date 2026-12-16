@@ -173,7 +173,8 @@ In it you can
 - **Attach files** — `trello_attach_file` (`card` as link, short id or long
   id; `files` as absolute local paths of any type, Windows `C:\...` or WSL)
   uploads them to the card as the reader. The reader sees a confirm card with
-  the card's name and each file's name and size first; cancelled, nothing is
+  the card's name, each file's name and size, and the pictures among them
+  (png, jpeg, gif, webp up to 4 MB) drawn first; cancelled, nothing is
   uploaded ("Not done: you cancelled"). A missing file or unknown card is
   refused before anything is asked or uploaded. It answers with each
   attachment's name and URL.

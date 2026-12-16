@@ -337,6 +337,9 @@ export type ExtensionTool = {
   call(args: Record<string, unknown>, ctx: ExtensionToolContext): Promise<string>;
 };
 
+/** A picture on a confirm card: its bytes, its type, and the name a screen reader says. */
+export type ConfirmImage = { bytes: Uint8Array; mimeType: string; name?: string };
+
 /** What `api.confirm` shows: a card over the calling session, Confirm or Cancel. */
 export type ConfirmSpec = {
   /** What the write is, in a few words: "Create a Trello card". */
@@ -347,6 +350,8 @@ export type ConfirmSpec = {
   content?: string;
   /** Markdown drawn formatted in place of `content`; an older prifly ignores it and shows `content`. */
   markdown?: string;
+  /** Pictures the write sends, drawn above the content; an older prifly ignores them. */
+  images?: ConfirmImage[];
   /** The technical part, folded under a "Details" toggle. */
   details: string;
 };

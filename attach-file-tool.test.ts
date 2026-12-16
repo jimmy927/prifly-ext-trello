@@ -52,6 +52,22 @@ describe("trello_attach_file", () => {
     expect(answer).toContain("offer.pdf: https://trello.com/1/cards/c1/attachments/a1/download/offer.pdf");
   });
 
+  test("pictures are drawn on the card in order; other and too heavy files are only named", async () => {
+    const { shown, run } = await setup(true);
+    const [png, jpg, heavy] = [join(dir, "one.png"), join(dir, "Två.JPG"), join(dir, "heavy.png")];
+    writeFileSync(png, "PNG");
+    writeFileSync(jpg, "JPG");
+    writeFileSync(heavy, new Uint8Array(4_000_001));
+    await run({ card: "sl", files: [png, pdf, heavy, jpg] });
+    expect(shown[0]?.images?.map(({ name, mimeType, bytes }) => [name, mimeType, new TextDecoder().decode(bytes)])).toEqual([
+      ["one.png", "image/png", "PNG"],
+      ["Två.JPG", "image/jpeg", "JPG"],
+    ]);
+    for (const name of ["one.png", "offer.pdf", "heavy.png", "Två.JPG"]) expect(shown[0]?.summary).toContain(name);
+    expect(shown[0]?.content).toBeUndefined();
+    expect(posts()).toHaveLength(4);
+  });
+
   test("cancelled uploads nothing", async () => {
     const { run } = await setup(false);
     expect(await run({ card: "sl", files: [pdf] })).toStartWith("Not done: you cancelled");
