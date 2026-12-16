@@ -22,7 +22,7 @@ import { createCardTool } from "./create-card-tool";
 import { updateCardTool } from "./update-card-tool";
 import { cardFace, cardItem, shortDate } from "./card-face";
 import { cardPrompt } from "./card-prompt";
-import { contextOf, statusOf } from "./card-status";
+import { busyStatus, contextOf, statusOf } from "./card-status";
 import { askQueue } from "./ask-queue";
 import {
   ACCEPT_PREFIX,
@@ -288,6 +288,9 @@ export async function choices(
       const search = finder !== null && searchable(at, card.shortLink) ? finder : null;
       const status = withStatus
         ? search?.status(card.shortLink) ??
+          (judge?.asking(card.shortLink) === true
+            ? busyStatus(at.api, "Asking the model whose move it is…")
+            : null) ??
           statusOf(card, contextOf(at, card), judge?.stored(card.shortLink), now)
         : null;
       const face = imported(

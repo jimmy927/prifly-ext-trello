@@ -214,7 +214,7 @@ describe("the judge's runs", () => {
     expect(s.fake.asks).toHaveLength(1);
     expect(s.fake.asks[0]?.tier).toBe("balanced");
     expect(stored(s.judge, "c1")?.move).toBe("reader");
-    expect(s.fake.changed).toEqual(["card"]);
+    expect(s.fake.changed).toEqual(["card", "card"]);
     // The wait is over, nothing is due: no second ask.
     s.clock.t += 3 * MIN;
     s.judge.consider();
@@ -347,7 +347,7 @@ describe("the judge's runs", () => {
     s.judge.consider();
     await settled(s.fake);
     expect(stored(s.judge, "c1")).toBeUndefined();
-    expect(s.fake.changed).toEqual([]);
+    expect(s.fake.changed).toEqual(["card", "card"]);
     expect(s.live().map((t) => t.ms)).toEqual([10 * MIN]);
     expect(s.fake.logs.at(-1)).toContain('"outcome":"bad-answer"');
   });
@@ -368,7 +368,7 @@ describe("the judge's runs", () => {
       s.judge.consider();
       await settled(s.fake);
       expect(stored(s.judge, "c1")).toBeUndefined();
-      expect(s.fake.changed).toEqual([]);
+      expect(s.fake.changed).toEqual(["card", "card"]);
       expect(s.fake.logs.filter((l) => l.startsWith("judged"))).toHaveLength(1);
       expect(s.fake.logs.at(-1)).toContain(`"outcome":"${code}"`);
       expect(s.live().map((t) => t.ms)).toEqual(wait === null ? [] : [wait]);
@@ -488,7 +488,7 @@ describe("the judge's runs", () => {
     expect(s.live().filter((t) => t !== timer)).toHaveLength(0);
   });
 
-  test("launchChanged only when a status differs; and no timer when nothing is due", async () => {
+  test("the board is drawn again as the ask starts and as it ends; and no timer when nothing is due", async () => {
     const s = await setup({
       cards: [card("c1")],
       sessions: [session("s1")],
@@ -497,7 +497,7 @@ describe("the judge's runs", () => {
     });
     s.judge.consider();
     await settled(s.fake);
-    expect(s.fake.changed).toEqual([]);
+    expect(s.fake.changed).toEqual(["card", "card"]);
     expect(s.live()).toHaveLength(0);
   });
 
@@ -542,6 +542,25 @@ describe("the judge's runs", () => {
     expect(stored(s.judge, "c1")).toBeDefined();
   });
 
+  test("only the cards sent are being asked about, and no longer once the ask ends, badly too", async () => {
+    let end: () => void = () => {};
+    const s = await setup({
+      cards: [card("c1"), card("c2")],
+      sessions: [session("s1")],
+      links: { s1: ["c1"] },
+      llm: () => new Promise<LlmAnswer>((_, reject) => (end = () => reject(new Error("gone")))),
+    });
+    s.judge.consider();
+    await Bun.sleep(5);
+    expect(s.fake.changed).toEqual(["card"]);
+    expect(s.judge.asking("c1")).toBe(true);
+    expect(s.judge.asking("c2")).toBe(false);
+    end();
+    await settled(s.fake);
+    expect(s.judge.asking("c1")).toBe(false);
+    expect(s.fake.changed).toEqual(["card", "card"]);
+  });
+
   test("after stop nothing is stored, called or armed", async () => {
     let release: (answer: LlmAnswer) => void = () => {};
     const s = await setup({
@@ -556,7 +575,7 @@ describe("the judge's runs", () => {
     release(saying()(s.fake.asks[0] as LlmRequest));
     await Bun.sleep(10);
     expect(s.fake.database.docs.has(JUDGEMENTS_DOC)).toBe(false);
-    expect(s.fake.changed).toEqual([]);
+    expect(s.fake.changed).toEqual(["card"]);
     expect(s.timers).toHaveLength(0);
     expect(s.fake.logs.some((l) => l.startsWith("judged"))).toBe(false);
   });
@@ -575,7 +594,7 @@ describe("the judge's runs", () => {
     release(saying()(s.fake.asks[0] as LlmRequest));
     await Bun.sleep(10);
     expect(s.fake.database.docs.has(JUDGEMENTS_DOC)).toBe(false);
-    expect(s.fake.changed).toEqual([]);
+    expect(s.fake.changed).toEqual(["card", "card"]);
   });
 
   test("answers kept before a restart are read once and not asked again", async () => {
