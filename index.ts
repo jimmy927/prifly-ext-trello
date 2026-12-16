@@ -48,6 +48,7 @@ import type {
   LaunchChoice,
   LaunchItem,
   LaunchItemFile,
+  LaunchPlace,
 } from "./prifly-api";
 import { knownSessions, linkedSessions, sessionById } from "./session-lookup";
 import { titleLinks } from "./title-match";
@@ -66,11 +67,13 @@ import {
   download,
   fullCard,
   isDoneColumn,
+  listCards,
   moveCard,
   moveCardTo,
   type Picture,
   pictureOf,
   pictureOfFile,
+  posBetween,
   safeName,
   type TrelloCard,
 } from "./trello";
@@ -307,6 +310,7 @@ export async function choices(
     columns: at.lists.map((list) => ({ id: list.id, name: list.name })),
     items,
     actions: [ignoredRow(at), ...setupTail(at)],
+    ...(at.api.features?.includes("launch-order") === true ? { ordered: true } : {}),
   };
 }
 
@@ -442,15 +446,30 @@ export async function open(_launchId: string, key: string): Promise<LaunchItem> 
   );
 }
 
-/** Dragged into another column, or sent there from a card's menu. */
-export async function move(_launchId: string, key: string, column: string): Promise<void> {
+/**
+ * Dragged into another column or to another place in its own (`place`), or
+ * sent to a column from a card's menu, which says no place.
+ */
+export async function move(
+  launchId: string,
+  key: string,
+  column: string,
+  place?: LaunchPlace,
+): Promise<void> {
   const at = here();
   const auth = creds(at);
   if (auth === null) throw new Error("Not logged in to Trello.");
-  await moveToColumn(at, auth, key, column);
-  at.api.log("moved", { card: key, list: column });
-  await reload(at);
-  show();
+  try {
+    if (place === undefined) await moveToColumn(at, auth, key, column);
+    else await moveCardTo(key, column, posBetween(await listCards(column, auth), key, place), auth);
+    at.api.log("moved", { card: key, list: column, placed: place !== undefined });
+    await reload(at);
+    show();
+  } finally {
+    // The board holds a dropped card where it was dropped until it is asked
+    // again: after a refused move that puts the card back.
+    at.api.launchChanged?.(launchId);
+  }
 }
 
 /** A move from the board, a chip or a started session: to the top of a done column. */

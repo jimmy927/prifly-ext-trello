@@ -84,8 +84,10 @@ In it you can
 - **read a card** — click it, and the description, the checklists, the
   conversation and the attached pictures open over the board;
 - **move a card** — drag it into another column, or use its right-click menu.
+  On a prifly that has it ("launch-order"), drop it between two cards, in its
+  own column or another, and it takes that place in Trello too.
   A card moved into a column named Done (any case), from here, from its chip or
-  by starting a session, goes to the top of it;
+  by starting a session, goes to the top of it unless dropped at a place;
 - **ignore a card** — "Never start a session from this" in its right-click
   menu takes a card that is not software work off the board for good. "Show
   ignored cards" at the end of the board lists them, and "Show on the board

@@ -178,7 +178,20 @@ export type LaunchBoard = {
   items: LaunchChoice[];
   /** Things to do to the launcher itself: "Switch board…", "Log out". */
   actions?: LaunchChoice[];
+  /**
+   * The order of the cards in a column is the reader's to set: a card can be
+   * dropped between two others, and `move` is told where. Where `api.features`
+   * includes "launch-order": an older prifly may refuse the field.
+   */
+  ordered?: boolean;
 };
+
+/**
+ * Where in its column a card was dropped: the keys of the cards directly below
+ * (`before`) and above (`after`) it, among those the board shows — a filter
+ * may hide others. Null where there is none; both null in an empty column.
+ */
+export type LaunchPlace = { before: string | null; after: string | null };
 
 /** A file on an item: a picture to look at, or something to fetch elsewhere. */
 export type LaunchItemFile = {

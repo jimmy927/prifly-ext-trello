@@ -26,6 +26,8 @@ export type TrelloCard = {
   desc: string;
   url: string;
   idList: string;
+  /** Where the card sits in its list, lower is higher up; absent from a card read without it. */
+  pos?: number;
   due: string | null;
   dueComplete: boolean;
   /** When anything last happened on the card, as an ISO date. */
@@ -81,14 +83,19 @@ export function lists(board: string, creds: Creds): Promise<TrelloList[]> {
   return get<TrelloList[]>(`/boards/${board}/lists`, creds, { filter: "open", fields: "id,name" });
 }
 
-/** Every open card on the board, with what the chooser and the chips show. */
-export function cards(board: string, creds: Creds): Promise<TrelloCard[]> {
-  return get<TrelloCard[]>(`/boards/${board}/cards`, creds, {
+/**
+ * Every open card on the board, with what the chooser and the chips show, each
+ * list's cards in the order Trello shows them; the response order is not
+ * relied on.
+ */
+export async function cards(board: string, creds: Creds): Promise<TrelloCard[]> {
+  const found = await get<TrelloCard[]>(`/boards/${board}/cards`, creds, {
     filter: "open",
     members: "true",
     member_fields: "fullName,username",
-    fields: "id,shortLink,idShort,name,desc,url,idList,due,dueComplete,dateLastActivity,labels,badges",
+    fields: "id,shortLink,idShort,name,desc,url,idList,pos,due,dueComplete,dateLastActivity,labels,badges",
   });
+  return found.sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0));
 }
 
 /** One comment on one card of a board, as the whole board's comments list them. */
@@ -457,13 +464,41 @@ export async function setDescription(id: string, desc: string, creds: Creds): Pr
   if (!response.ok) throw new Error(`Trello could not update the description: ${response.status}`);
 }
 
-/** Move a card to a list at the top or bottom of it. */
+/** The cards a card is dropped between, by short link; null where there is none. */
+export type Between = { before: string | null; after: string | null };
+
+/**
+ * The `pos` that puts the card `key` directly above `before`, or else directly
+ * below `after`, in a list read just now. The half-way point to the card on the
+ * other side is taken from the whole list, so a card the board did not show
+ * (filtered out, ignored) keeps its place. A neighbour that has left the list
+ * since falls back to the other one, and neither left means the bottom.
+ */
+export function posBetween(
+  list: readonly Pick<ListCard, "shortLink" | "pos">[],
+  key: string,
+  { before, after }: Between,
+): number | "top" | "bottom" {
+  const rest = list.filter((card) => card.shortLink !== key).sort((a, b) => a.pos - b.pos);
+  const indexOf = (shortLink: string | null) =>
+    shortLink === null ? -1 : rest.findIndex((card) => card.shortLink === shortLink);
+  const above = indexOf(before);
+  // The index the card takes: the place of the one it goes above, or one past the one it goes below.
+  const index = above !== -1 ? above : indexOf(after) + 1;
+  if (above === -1 && index === 0) return "bottom";
+  const next = rest[index];
+  if (next === undefined) return "bottom";
+  const previous = rest[index - 1];
+  return previous === undefined ? "top" : (previous.pos + next.pos) / 2;
+}
+
+/** Move a card to a list at the top or bottom of it, or at a `pos` in it. */
 export async function moveCardTo(
   id: string,
   idList: string,
-  pos: "top" | "bottom",
+  pos: number | "top" | "bottom",
   creds: Creds,
 ): Promise<void> {
-  const response = await fetch(url(`/cards/${id}`, creds, { idList, pos }), { method: "PUT" });
+  const response = await fetch(url(`/cards/${id}`, creds, { idList, pos: String(pos) }), { method: "PUT" });
   if (!response.ok) throw new Error(`Trello could not move the card: ${response.status}`);
 }
