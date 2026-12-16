@@ -15,7 +15,7 @@
  */
 
 import type { Ask } from "./ask-queue";
-import { type AskComment, LAUNCHER, oneLine } from "./card-status";
+import { type AskComment, busyStatus, LAUNCHER, oneLine } from "./card-status";
 import { askComments } from "./judge";
 import type { DecorationAction, ExtensionApi, ExtensionSession, LaunchStatus, LlmAnswer } from "./prifly-api";
 import { linkedSessions } from "./session-lookup";
@@ -230,7 +230,7 @@ export function createFinder(api: ExtensionApi, options: FinderOptions): Finder 
     status(shortLink) {
       const find = finds.get(shortLink);
       if (find === undefined) return null;
-      if (find.is === "looking") return { tone: "muted", text: "Looking for its session…" };
+      if (find.is === "looking") return busyStatus(api, "Looking for its session…");
       if (find.is === "nothing") return { tone: "muted", text: find.text };
       return { tone: "critical", text: `Is “${oneLine(find.title, 60)}” its session?` };
     },

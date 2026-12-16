@@ -166,7 +166,16 @@ export type LaunchChoice = {
  * critical is the reader's move, warning somebody else's, info being worked
  * on, and good finished.
  */
-export type LaunchStatus = { tone: DecorationTone; text: string };
+export type LaunchStatus = {
+  tone: DecorationTone;
+  text: string;
+  /**
+   * The extension is working something out about the item: a spinner turns
+   * beside the text. Where `api.features` includes "launch-status-busy": an
+   * older prifly refuses the whole item.
+   */
+  busy?: boolean;
+};
 
 /**
  * What a launcher offers, as a board: the columns, and the items in them.

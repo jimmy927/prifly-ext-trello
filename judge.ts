@@ -5,10 +5,10 @@
  * `choices()` never waits for any of this: `consider()` is called from it and
  * returns at once, starting at most one background run. A run reads the
  * board's comments in one call, asks once for up to 40 cards, checks what came
- * back, keeps it (in memory and in `api.state`) and, only if a card's status
- * changed, tells prifly to ask `choices` again. Nobody calls `choices` again
- * by itself, so a run that leaves cards over, or a wait that is about to end,
- * arms one timer that does.
+ * back and keeps it (in memory and in `api.state`). It tells prifly to ask
+ * `choices` again when the ask starts, so its cards say so, and when it ends.
+ * Nobody calls `choices` again by itself, so a run that leaves cards over, or
+ * a wait that is about to end, arms one timer that does.
  *
  * What goes to the model: card titles, descriptions, comments and the
  * sessions' status lines, to the model set for the Balanced tier in prifly's
@@ -60,6 +60,8 @@ export type JudgeOptions = {
 export type Judge = {
   /** What the model last said about this card, whatever its key. */
   stored(shortLink: string): Judged | undefined;
+  /** The model is being asked about this card now: the board says so on it. */
+  asking(shortLink: string): boolean;
   /** Starts a run in the background when some card is due; never waits for it. */
   consider(): void;
   /** After this nothing is stored, called or armed. */
@@ -157,6 +159,16 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
   let timer: unknown = null;
   let nextAllowed = 0;
   let hourLong = false;
+  /** The cards of the ask under way. */
+  let asking: ReadonlySet<string> = new Set();
+
+  const redraw = (): void => {
+    try {
+      api.launchChanged?.(LAUNCHER);
+    } catch {
+      api.log("launch_changed_failed");
+    }
+  };
 
   const alive = (at: World): boolean => !stopped && options.world() === at && creds(at) !== null;
 
@@ -181,12 +193,7 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
     if (timer !== null || stopped || hourLong) return;
     timer = setTimer(() => {
       timer = null;
-      if (stopped) return;
-      try {
-        api.launchChanged?.(LAUNCHER);
-      } catch {
-        api.log("launch_changed_failed");
-      }
+      if (!stopped) redraw();
     }, Math.max(0, nextAllowed - t));
   };
 
@@ -284,6 +291,8 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
             };
           }),
         };
+        asking = new Set(batch.map(({ card }) => card.shortLink));
+        redraw();
         let answer: LlmAnswer | null = null;
         try {
           answer = await ask({ tier: "balanced", system: SYSTEM, schema: SCHEMA, prompt: JSON.stringify(input) });
@@ -310,9 +319,15 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
       answered = new Map([...none, ...answered]);
       changed = remember(at, answered, options.world() === at && at.state.board === board);
       await persist();
-      if (changed && alive(at)) api.launchChanged?.(LAUNCHER);
+      // Cards that said they were being asked about are drawn again below.
+      if (changed && asking.size === 0 && alive(at)) redraw();
     } finally {
       running = false;
+      // However the ask ended, no card goes on saying it is under way.
+      if (asking.size > 0) {
+        asking = new Set();
+        if (!stopped) redraw();
+      }
       if (!stopped) {
         api.log("judged", { cards: asked, ms: Math.max(0, now() - started), outcome });
         // Cards left over, or the same ones after a failure: ask again when the wait ends.
@@ -324,6 +339,7 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
 
   return {
     stored: (shortLink) => memory.get(shortLink),
+    asking: (shortLink) => asking.has(shortLink),
     consider() {
       if (stopped) return;
       const at = options.world();
@@ -350,6 +366,7 @@ export async function createJudge(api: ExtensionApi, options: JudgeOptions): Pro
     },
     stop() {
       stopped = true;
+      asking = new Set();
       if (timer !== null) clearTimer(timer);
       timer = null;
     },

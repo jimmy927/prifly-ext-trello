@@ -172,6 +172,8 @@ describe("sessions are linked by the card number in their title", () => {
   });
 });
 
+const ASKING = "Asking the model whose move it is…";
+
 describe("the board with a status", () => {
   test("facts show at once; the detail line is gone but started and input stay", async () => {
     const fake = await running({
@@ -204,10 +206,27 @@ describe("the board with a status", () => {
     expect(items["bbb"]?.detail).toContain("Already a session");
     await Bun.sleep(5);
     expect(fake.asks).toHaveLength(1);
-    release(says(fake.asks[0] as LlmRequest));
-    for (let i = 0; i < 100 && fake.changed.length === 0; i += 1) await Bun.sleep(2);
+    // Told to draw again, the board says what is going on, on that card alone.
     expect(fake.changed).toEqual(["card"]);
+    const asking = await board();
+    expect(asking["bbb"]?.status).toEqual({ tone: "muted", text: ASKING });
+    expect(asking["aaa"]?.status).toBeUndefined();
+    release(says(fake.asks[0] as LlmRequest));
+    for (let i = 0; i < 100 && fake.changed.length === 1; i += 1) await Bun.sleep(2);
+    expect(fake.changed).toEqual(["card", "card"]);
     expect((await board())["bbb"]?.status).toEqual({ tone: "warning", text: "Waiting for Anna" });
+  });
+
+  test("a prifly that has a spinner is told the card is busy", async () => {
+    await running({
+      features: [...ALL, "launch-status-busy"],
+      sessions: [session("s2", "Work")],
+      state: { links: { s2: ["bbb"] } },
+      llm: () => new Promise<LlmAnswer>(() => {}),
+    });
+    await board();
+    await Bun.sleep(5);
+    expect((await board())["bbb"]?.status).toEqual({ tone: "muted", text: ASKING, busy: true });
   });
 
   test("two opens at once make one ask", async () => {
@@ -229,7 +248,7 @@ describe("the board with a status", () => {
     await board();
     await Bun.sleep(30);
     expect(fake.asks).toHaveLength(1);
-    expect(fake.changed).toHaveLength(1);
+    expect(fake.changed).toHaveLength(2);
   });
 
   test("without llm-ask nothing is asked, the facts still show", async () => {

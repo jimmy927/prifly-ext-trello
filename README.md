@@ -99,7 +99,9 @@ In it you can
   going on is tinted and says in one short line whose move it is. Red is your
   move, amber is waiting on someone else, blue is being worked on, green is
   finished. The sessions' own status shows at once; about 20 seconds later a
-  model fills in the rest. For that, the card titles, descriptions, comments
+  model fills in the rest. While it is being asked, the cards it is asked about
+  say "Asking the model whose move it is…", with a spinner on a prifly that has
+  one. For that, the card titles, descriptions, comments
   and the status lines of the sessions are sent to the model set for the
   Balanced tier in prifly's Settings, Models, and only while the board is open.
   With no model, or if you say no, you still get what the sessions say. A

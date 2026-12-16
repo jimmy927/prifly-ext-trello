@@ -6,7 +6,7 @@
  * function of what it is given, so the clock is an argument.
  */
 
-import type { DecorationTone, ExtensionSession, LaunchStatus } from "./prifly-api";
+import type { DecorationTone, ExtensionApi, ExtensionSession, LaunchStatus } from "./prifly-api";
 import { createHash } from "node:crypto";
 import { linkedInOrder } from "./session-lookup";
 import { isDoneColumn, type TrelloCard } from "./trello";
@@ -150,6 +150,15 @@ export function briefStatus(
     return { tone: "critical", text: "Waiting for you" };
   }
   return null;
+}
+
+/**
+ * A card the model is being asked about now. Where prifly can turn a spinner
+ * beside the words it does; an older one refuses the field and gets the words.
+ */
+export function busyStatus(api: ExtensionApi, text: string): LaunchStatus {
+  const spins = api.features?.includes("launch-status-busy") === true;
+  return { tone: "muted", text, ...(spins ? { busy: true } : {}) };
 }
 
 /** What one session says to the model, and what its facts are for the key. asksYou is left out on purpose. */
