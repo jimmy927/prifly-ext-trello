@@ -4,6 +4,7 @@
  * The session never sees the token; nothing is created before Confirm.
  */
 
+import { withPictures } from "./confirm-pictures";
 import type { ExtensionTool } from "./prifly-api";
 import { boardsOf, createCard, type Creds, lists as listsOf, positionIn } from "./trello";
 import { creds, type World } from "./world";
@@ -91,7 +92,7 @@ export function createCardTool(world: () => World | null): ExtensionTool {
           title: "Create a Trello card",
           summary: `Create "${title}" at the ${position} of ${list.name} on ${board.name}`,
           content: description,
-          markdown: description,
+          markdown: await withPictures(description, auth),
           details: [`board: ${board.name} (${board.id})`, `column: ${list.name} (${list.id})`, `position: ${position}`, `title: ${title}`].join("\n"),
         });
         if (!confirmed) return CANCELLED;

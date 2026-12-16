@@ -4,6 +4,7 @@
  * reader confirms first; the extension writes with its own login.
  */
 
+import { withPictures } from "./confirm-pictures";
 import type { ExtensionTool } from "./prifly-api";
 import {
   addLabel,
@@ -339,7 +340,7 @@ export function updateCardTool(world: () => World | null): ExtensionTool {
           title: plans.length === 1 ? "Change a Trello card" : "Change Trello cards",
           summary,
           content: blocks.join("\n\n"),
-          markdown: plans.map(formatted).join("\n\n---\n\n"),
+          markdown: await withPictures(plans.map(formatted).join("\n\n---\n\n"), auth),
           details: plans.map((plan) => `${plan.info.name} (${plan.info.id}) ${plan.info.url}`).join("\n"),
         });
         if (!confirmed) return CANCELLED;

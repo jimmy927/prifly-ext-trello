@@ -7,6 +7,9 @@ import { load, type World } from "./world";
 const realFetch = globalThis.fetch;
 let calls: { url: string; method: string; body: string }[] = [];
 let failPutFor = "";
+const SHOT = `https://trello.com/1/cards/c1/attachments/${"a".repeat(24)}/download/shot.png`;
+let shotStatus = 200;
+let shotAuth = "";
 
 type FakeCard = { id: string; name: string; desc: string; url: string; idList: string; idBoard: string; labels: { id: string; name: string; color: string }[]; due: string | null };
 const cardsById: Record<string, FakeCard> = {
@@ -21,6 +24,8 @@ const boardLabelList = [
 beforeEach(() => {
   calls = [];
   failPutFor = "";
+  shotStatus = 200;
+  shotAuth = "";
   globalThis.fetch = (async (input: Request | string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -31,6 +36,12 @@ beforeEach(() => {
     if (method === "POST" && url.includes("/1/labels?")) return new Response(JSON.stringify({ id: "new1", name: "Brand new", color: "yellow" }));
     if (method === "POST" && url.includes("/idLabels")) return new Response("[]");
     if (method === "DELETE" && url.includes("/idLabels/")) return new Response("{}");
+    if (url === SHOT) {
+      shotAuth = new Headers(init?.headers).get("Authorization") ?? "";
+      return shotStatus === 200
+        ? new Response("PNG", { headers: { "content-type": "image/png" } })
+        : new Response("no", { status: shotStatus });
+    }
     const found = /\/cards\/([A-Za-z0-9]+)(\/|\?)/.exec(url);
     const card = found?.[1] === undefined ? undefined : cardsById[found[1]];
     if (method === "GET" && card !== undefined) return new Response(JSON.stringify(card));
@@ -86,6 +97,32 @@ describe("trello_update_card", () => {
       "**One** (in Inbox)\n\nComment:\n\n> **bold**\n>\n> - one\n> - two\n\nAdded to the description:\n\n> ## Head",
     );
     expect(shown[0]?.content).toBe(`“One” (in Inbox)\n  comment: ${body}\n  append to description: ## Head`);
+  });
+
+  test("a Trello picture in the comment is drawn on the card; the comment keeps its address", async () => {
+    const { shown, run } = await setup(true);
+    const body = `Look:\n\n![Mockup](${SHOT})\n\n- one`;
+    await run({ card: "c1", comment: body });
+    expect(shown[0]?.markdown).toContain(`> ![Mockup](data:image/png;base64,${btoa("PNG")})\n>\n> - one`);
+    expect(shown[0]?.markdown).not.toContain(SHOT);
+    expect(shotAuth).toContain('oauth_token="tok"');
+    expect(shown[0]?.content).toContain(SHOT);
+    expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({ text: body });
+  });
+
+  test("a picture Trello does not give is a link on the card", async () => {
+    const { shown, run } = await setup(true);
+    shotStatus = 404;
+    await run({ card: "c1", comment: `![Mockup](${SHOT})` });
+    expect(shown[0]?.markdown).toContain(`> [Mockup](${SHOT})`);
+    expect(writes()).toHaveLength(1);
+  });
+
+  test("a picture from elsewhere is left alone and never sent the login", async () => {
+    const { shown, run } = await setup(true);
+    await run({ card: "c1", comment: "![x](https://example.com/x.png)" });
+    expect(shown[0]?.markdown).toContain("![x](https://example.com/x.png)");
+    expect(calls.some((c) => c.url.includes("example.com"))).toBe(false);
   });
 
   test("markdown escapes a card's name", async () => {

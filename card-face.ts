@@ -134,6 +134,15 @@ function pictures(files: readonly LaunchItemFile[]): Map<string, string> {
 /** `…/attachments/<id>/…` — the id is what ties an embed to the file it is. */
 const EMBED = /!\[([^\]]*)]\((https:\/\/trello\.com\/1\/cards\/[^)\s]*?\/attachments\/([0-9a-f]{24})\/[^)\s]*)\)/g;
 
+/** The Trello pictures written into `text`: the address of each, by its attachment's id. */
+export function embeds(text: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const [, , url, id] of text.matchAll(EMBED)) {
+    if (url !== undefined && id !== undefined) found.set(id, url);
+  }
+  return found;
+}
+
 /**
  * Pictures written into the prose, made to draw.
  *

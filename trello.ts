@@ -317,12 +317,14 @@ export async function download(
 export type Picture = { mediaType: string; base64: string };
 
 export async function pictureOf(
-  attachment: TrelloAttachment,
+  attachment: Pick<TrelloAttachment, "url" | "isUpload">,
   creds: Creds,
   limitBytes: number,
+  signal?: AbortSignal,
 ): Promise<Picture | null> {
   if (!attachment.isUpload) return null;
   const response = await fetch(attachment.url, {
+    ...(signal === undefined ? {} : { signal }),
     headers: {
       Authorization: `OAuth oauth_consumer_key="${creds.key}", oauth_token="${creds.token}"`,
     },

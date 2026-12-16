@@ -60,6 +60,15 @@ describe("trello_create_card", () => {
     expect(answer).toContain("c1");
   });
 
+  test("a Trello picture in the description is fetched for the card, else a link", async () => {
+    const { shown, run } = await setup(true);
+    const url = `https://trello.com/1/cards/c9/attachments/${"b".repeat(24)}/download/x.png`;
+    await run({ column: "Inbox", title: "T", description: `![x](${url})` });
+    expect(shown[0]?.markdown).toBe(`[x](${url})`);
+    expect(calls.some((c) => c.url === url)).toBe(true);
+    expect(JSON.parse(posts()[0]?.body ?? "{}").desc).toBe(`![x](${url})`);
+  });
+
   test("the default board and bottom position when none is given", async () => {
     const { run } = await setup(true);
     await run({ column: "Inbox", title: "T" });
