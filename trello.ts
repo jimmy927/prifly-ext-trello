@@ -280,6 +280,58 @@ export async function attach(
   return ((await response.json()) as { url: string }).url;
 }
 
+/** One of the scaled copies Trello makes of an uploaded picture. */
+type RawPreview = { url: string; width?: number; height?: number };
+
+/** The upload, as Trello answers it and as a later read of it does. */
+type RawUpload = { id: string; url: string; previews?: RawPreview[] };
+
+/** How long to wait between reads for Trello to make the previews, when the upload's answer has none. */
+const PREVIEW_WAITS = [500, 1000, 2000];
+
+/**
+ * A picture from disk attached to a card, for a comment to draw it inline: the
+ * address of its largest preview.
+ *
+ * Trello draws an image in a comment only from a preview's address,
+ * `…/attachments/<id>/previews/<previewId>/download/<name>` — what its own
+ * editor writes when a picture is pasted. The attachment's own `…/download/`
+ * address shows as a grey "Preview unavailable" box. The picture is not made
+ * the card's cover, which Trello does to an uploaded image unless told not to.
+ * When Trello never makes a preview, the attachment's own address is the best
+ * there is.
+ */
+export async function attachPicture(
+  id: string,
+  path: string,
+  name: string,
+  creds: Creds,
+  waits: readonly number[] = PREVIEW_WAITS,
+): Promise<string> {
+  const form = new FormData();
+  form.append("name", name);
+  form.append("setCover", "false");
+  form.append("file", Bun.file(path), name);
+  const response = await fetch(url(`/cards/${id}/attachments`, creds), { method: "POST", body: form });
+  if (!response.ok) throw new Error(`Trello could not attach ${name}: ${response.status}`);
+  let upload = (await response.json()) as RawUpload;
+  for (const wait of waits) {
+    if (largest(upload.previews) !== null) break;
+    await Bun.sleep(wait);
+    upload = await get<RawUpload>(`/cards/${id}/attachments/${upload.id}`, creds, { fields: "id,url,previews" });
+  }
+  return largest(upload.previews) ?? upload.url;
+}
+
+function largest(previews: RawPreview[] | undefined): string | null {
+  const area = (preview: RawPreview) => (preview.width ?? 0) * (preview.height ?? 0);
+  const best = (previews ?? []).reduce<RawPreview | null>(
+    (most, preview) => (most === null || area(preview) > area(most) ? preview : most),
+    null,
+  );
+  return best?.url ?? null;
+}
+
 /**
  * An attachment, saved beside the others.
  *

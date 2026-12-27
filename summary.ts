@@ -12,7 +12,7 @@
 
 import { basename } from "node:path";
 import type { ExtensionApi, ExtensionTool } from "./prifly-api";
-import { attach, type Creds, comment } from "./trello";
+import { attachPicture, type Creds, comment } from "./trello";
 
 /** The chip's menu id prefix for the summary; the full session id follows. */
 export const SUMMARY_PREFIX = "summary:";
@@ -91,7 +91,7 @@ export function summaryTool(creds: () => Creds | null): ExtensionTool {
       for (const picture of pictures) {
         if (!(await Bun.file(picture.path).exists())) throw new Error(`No file at ${picture.path}`);
         const name = basename(picture.path);
-        const at = await attach(card, picture.path, name, auth);
+        const at = await attachPicture(card, picture.path, name, auth);
         shown.push(`![${picture.caption === "" ? name : picture.caption}](${at})`);
       }
       await comment(card, [text, ...shown].join("\n\n"), auth);
